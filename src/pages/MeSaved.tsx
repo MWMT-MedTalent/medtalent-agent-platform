@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, BookmarkX, ChevronRight, Heart } from "lucide-react";
-import { getPopSciItem, type PopSciType } from "@/data/popsciCatalog";
+import { getPopSciItem, type PopSciType } from "@/catalog/popsciCatalog";
 import { usePopSciState } from "@/hooks/usePopSciState";
 import { cn } from "@/components/Layout";
 

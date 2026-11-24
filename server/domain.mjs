@@ -1,5 +1,5 @@
 import { normalizeAgentBuilder } from "../src/lib/agentBuilder.ts";
-import { normalizeDoctorConfig } from "../src/lib/doctorConfig.ts";
+import { xiongAgentName, xiongBoundary, xiongWelcome } from "../src/features/services/xiongDajing.ts";
 import { randomUUID } from "node:crypto";
 import { nasRelativeScopesOverlap, normalizeNasRelativePath } from "./nas-path.mjs";
 
@@ -124,19 +124,19 @@ export function normalizeDocumentReindex(input) {
 
 export function defaultConfig(doctor) {
   return {
-    systemPrompt: `你是以${doctor.name}的专业方向配置的健康科普智能助手，不是医生本人。\n专业范围：${doctor.specialty || doctor.department || "健康科普"}。\n使用清晰、温和的中文，先理解用户问题；依据审核通过的知识库提供可核验的科普信息。\n信息不足时说明局限，提出必要的澄清问题。不得诊断、开处方、承诺疗效或替代线下就医。`,
-    welcomeMessage: `你好，我是${doctor.name}的健康科普智能助手。你可以咨询${doctor.specialty || "一般健康知识"}，我的回答仅供参考，不能替代医生面诊。`,
+    systemPrompt: doctor.slug === "xiong-dajing" ? `你是${xiongAgentName}，不是医生本人。${xiongBoundary}仅使用平台提供的熊老学术内容并标出处；没有找到依据时明确说明，不补写。` : `你是以${doctor.name}的专业方向配置的健康科普智能助手，不是医生本人。\n专业范围：${doctor.specialty || doctor.department || "健康科普"}。\n使用清晰、温和的中文，先理解用户问题；依据审核通过的知识库提供可核验的科普信息。\n信息不足时说明局限，提出必要的澄清问题。不得诊断、开处方、承诺疗效或替代线下就医。`,
+    welcomeMessage: doctor.slug === "xiong-dajing" ? xiongWelcome : `你好，我是${doctor.name}的健康科普智能助手。你可以咨询${doctor.specialty || "一般健康知识"}，我的回答仅供参考，不能替代医生面诊。`,
     responseStyle: "专业清晰",
     language: "简体中文",
     model: "",
     temperature: 0.3,
     topP: 0.9,
     maxTokens: doctor.slug === "tang-jinsong" ? 300 : 900,
-    ragEnabled: true,
+    ragEnabled: doctor.slug !== "xiong-dajing",
     ragTopK: 5,
     ragThreshold: 0.12,
     requireCitations: true,
-    healthContextEnabled: true,
+    healthContextEnabled: doctor.slug !== "xiong-dajing",
   };
 }
 
@@ -203,42 +203,12 @@ export function normalizeAgent(input = {}, existing) {
     if (record.builder) record.builder.requiresReview = true;
   }
   if (existing?.builder && !record.builder) throw new PlatformError("已有组件配置不能删除，请通过组件开关调整。", 400, "BUILDER_CONFIG_REQUIRED");
-  if (value.doctorConfig !== undefined) {
-    try {
-      record.doctorConfig = normalizeDoctorConfig(value.doctorConfig);
-      if (record.doctorConfig.slug !== slug) throw new Error("医生配置标识必须与智能体标识一致。");
-    } catch (error) { throw new PlatformError(error.message, 400, "INVALID_DOCTOR_CONFIG"); }
-  }
-  if (existing?.doctorConfig && !record.doctorConfig) throw new PlatformError("已有医生配置不能删除。", 400, "INVALID_DOCTOR_CONFIG");
   return record;
 }
 
 export function publicAgent(agent) {
-  // 读取只投影公开字段，不用写入校验拒绝历史记录。
-  const safe = Object.fromEntries([
-    "slug", "name", "hospital", "department", "title", "specialty", "intro", "accent", "accentSoft",
-    "quickQuestions", "topics", "services", "portrait", "portraitPosition", "portraitTranslateY",
-    "portraitBackground", "portraitTransformOrigin", "portraitScale",
-  ].filter(key => Object.hasOwn(agent, key)).map(key => [key, agent[key]]));
-  if (Array.isArray(agent.articles)) safe.articles = agent.articles
-    .filter(article => article && typeof article === "object" && !Array.isArray(article))
-    .map(article => Object.fromEntries(["id", "title", "summary", "tag", "readTime"]
-      .filter(key => Object.hasOwn(article, key)).map(key => [key, article[key]])));
-  if (agent.builder !== undefined) {
-    try { safe.builder = normalizeAgentBuilder(agent.builder); }
-    catch { /* 无效的历史扩展不公开，也不影响其他字段读取。 */ }
-  }
-  if (agent.doctorConfig !== undefined) {
-    try {
-      const doctorConfig = normalizeDoctorConfig(agent.doctorConfig);
-      if (doctorConfig.slug === agent.slug) safe.doctorConfig = doctorConfig;
-    } catch { /* doctorConfig 无效时仅省略该扩展，写入校验保持严格。 */ }
-  }
-  if (Number.isSafeInteger(agent.version) && agent.version >= 0) safe.version = agent.version;
-  for (const key of ["createdAt", "updatedAt", "publishedAt"]) {
-    if (agent[key] === null || (typeof agent[key] === "string" && Number.isFinite(Date.parse(agent[key])))) safe[key] = agent[key];
-  }
-  return { ...safe, welcomeMessage: typeof agent.config?.welcomeMessage === "string" ? agent.config.welcomeMessage : "" };
+  const { config, hasUnpublishedChanges, status, ...safe } = agent;
+  return { ...safe, welcomeMessage: config?.welcomeMessage || "" };
 }
 
 export function normalizeContent(input, existing) {

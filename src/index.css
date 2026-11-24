@@ -17,8 +17,8 @@ button { cursor: pointer; }
 .hub-brand img { width:60px;height:60px;object-fit:contain;flex:none; }
 .hub-brand span { color:#1768d8;font-size:22px;font-weight:760;letter-spacing:-.035em;white-space:nowrap; }
 .hub-nav { display:flex;align-items:center;gap:8px;color:#4f6680;font-size:14px; }
-.hub-nav a { min-height:44px;padding:0 16px;border-radius:10px;display:flex;align-items:center;transition:color .2s ease,background .2s ease; }
-.hub-nav a:hover,.hub-nav a:focus-visible { color:#1768d8;background:#f2f8ff;outline:none; }
+.hub-nav :is(a,button) { min-height:44px;padding:0 16px;border:0;border-radius:10px;background:transparent;color:inherit;display:flex;align-items:center;transition:color .2s ease,background .2s ease; }
+.hub-nav :is(a,button):hover,.hub-nav :is(a,button):focus-visible { color:#1768d8;background:#f2f8ff;outline:none; }
 .hub-hero { min-height:402px;background-color:#f4faff;background-image:url('/assets/brand/ai-knowledge-hero.png');background-repeat:no-repeat;background-size:cover;background-position:center center;border-bottom:1px solid #dcebf8;animation:hub-hero-drift 18s ease-in-out infinite alternate; }
 .hub-hero-inner { width:min(100%,1440px);min-height:402px;margin:0 auto;padding:50px 7vw 42px;display:flex;align-items:center; }
 .hub-copy { width:min(650px,58%);animation:hub-copy-in .6s ease-out both; }
@@ -51,14 +51,52 @@ button { cursor: pointer; }
 .hub-doctors { padding-top:20px;padding-bottom:10px; }
 .hub-result-meta { min-width:max-content;display:flex!important;align-items:center;gap:10px;color:#70869b;font-size:11px; }
 .hub-result-meta button { min-height:38px;padding:0 11px;border:1px solid #cfe0ef;border-radius:9px;background:#fff;color:#2672e8;font-size:11px; }
+.hub-directory-tools {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px 20px;
+  margin-bottom:18px;
+}
+.hub-directory-views { display:inline-flex;gap:4px;padding:4px;border:1px solid #d9e6f3;border-radius:12px;background:#f7fbff; }
+.hub-directory-views button {
+  min-height:38px;
+  padding:0 14px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:#4f6680;
+  font-size:13px;
+  font-weight:650;
+  white-space:nowrap;
+}
+.hub-directory-views button[aria-pressed="true"] { background:#e3efff;color:#064da9; }
+.hub-directory-views button:focus-visible,.hub-specialty-filter select:focus-visible { outline:2px solid #176fea;outline-offset:2px; }
+.hub-specialty-filter { min-width:0;display:flex;align-items:center;gap:8px;color:#4f6680;font-size:13px; }
+.hub-specialty-filter span { flex:none; }
+.hub-specialty-filter select { min-height:44px;min-width:0;max-width:100%;padding:0 30px 0 11px;border:1px solid #cfe0ef;border-radius:9px;background:#fff;color:#153550;font:inherit; }
+.hub-specialty-group + .hub-specialty-group { margin-top:24px;padding-top:20px;border-top:1px solid #e3edf5; }
+.hub-specialty-heading { display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin-bottom:12px; }
+.hub-specialty-heading h3 { margin:0;color:#153550;font-size:18px;font-weight:700; }
+.hub-specialty-heading span { color:#60778d;font-size:12px; }
+.hub-specialty-group .hub-doctor-grid { grid-template-columns:repeat(5,minmax(0,1fr)); }
 .hub-doctor-grid { display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:11px; }
 .hub-doctor-card { --accent:#2672e8;--soft:#eff7ff;min-width:0;overflow:hidden;display:flex;flex-direction:column;border:1px solid #dfe9f2;border-radius:12px;background:#fff;animation:hub-rise .52s var(--delay) both;transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease; }
 .hub-doctor-card:hover { transform:translateY(-4px);border-color:#91bce8;box-shadow:0 14px 30px rgba(31,89,142,.11); }
 .hub-doctor-portrait { height:108px;overflow:hidden;display:flex;align-items:center;justify-content:center;border-bottom:1px solid #edf2f7; }
-.hub-doctor-portrait img { width:100%;height:100%;display:block;object-fit:cover; }
+.hub-doctor-portrait img {
+  display:block;
+  width:auto;
+  max-width:calc(100% - 8px);
+  height:calc(100% - 8px);
+  aspect-ratio:1;
+  object-fit:cover;
+  border-radius:7px;
+}
 .hub-doctor-copy { min-height:82px;padding:8px 9px 5px;text-align:center; }
 .hub-doctor-copy>span { display:block;overflow:hidden;color:var(--accent);font-size:9px;font-weight:650;line-height:1.35;text-overflow:ellipsis;white-space:nowrap; }
-.hub-doctor-copy h3 { margin:4px 0 4px;color:#153550;font-size:16px;line-height:1.2; }
+.hub-doctor-copy :is(h3,h4) { margin:4px 0 4px;color:#153550;font-size:16px;line-height:1.2; }
 .hub-doctor-copy p { display:-webkit-box;overflow:hidden;margin:0;color:#75899b;font-size:9px;line-height:1.4;-webkit-box-orient:vertical;-webkit-line-clamp:2; }
 .hub-doctor-link { min-height:32px;margin:0 7px 7px;padding:0 4px;border:1px solid #8ab8eb;border-radius:8px;color:#176fea;display:flex;align-items:center;justify-content:center;gap:2px;font-size:9px;font-weight:700;text-align:center;white-space:nowrap;transition:background .2s ease,color .2s ease,border-color .2s ease; }
 .hub-doctor-link svg { width:13px;height:13px;flex:none; }
@@ -82,6 +120,7 @@ button { cursor: pointer; }
   .hub-doctor-copy{min-height:96px}
 }
 @media(max-width:840px){
+  .hub-specialty-group .hub-doctor-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .hub-header{padding:0 24px}
   .hub-hero-inner{padding-left:34px;padding-right:34px}
   .hub-copy{width:68%}
@@ -90,6 +129,12 @@ button { cursor: pointer; }
   .hub-doctor-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:640px){
+  .hub-directory-tools{margin-bottom:15px}
+  .hub-directory-views button{min-height:44px}
+  .hub-specialty-filter{width:100%}
+  .hub-specialty-filter select{flex:1}
+  .hub-specialty-heading h3{font-size:16px}
+  .hub-specialty-group .hub-doctor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .hub-shell{background:#f5f8fc;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
   .hub-header{height:60px;padding:0 16px;gap:12px}
   .hub-brand{gap:9px}
@@ -142,7 +187,7 @@ button { cursor: pointer; }
   .hub-doctor-copy{min-width:0;min-height:0;flex:1;padding:0;text-align:center}
   .hub-doctor-copy>.hub-doctor-department{display:none}
   .hub-doctor-name{display:flex;flex-direction:column;align-items:center;gap:3px;margin:0 0 6px}
-  .hub-doctor-copy h3{min-width:0;margin:0;font-size:17px;line-height:1.3;overflow-wrap:anywhere}
+  .hub-doctor-copy :is(h3,h4){min-width:0;margin:0;font-size:17px;line-height:1.3;overflow-wrap:anywhere}
   .hub-doctor-department-inline{display:block;min-width:0;max-width:100%;color:var(--accent);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
   .hub-doctor-copy .hub-doctor-hospital{display:-webkit-box;min-height:3em;margin-bottom:6px;color:#667d91;font-size:11px;line-height:1.5;-webkit-line-clamp:2;overflow-wrap:anywhere}
   .hub-doctor-copy .hub-doctor-focus{min-height:3.1em;color:#536d83;font-size:12px;line-height:1.55;-webkit-line-clamp:2;overflow-wrap:anywhere}

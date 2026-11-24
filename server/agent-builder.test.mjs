@@ -1,6 +1,6 @@
 import { listBuilderReviewers, submitBuilderReview } from "./agent-builder.mjs";
 import { registerAgentBuilderRoutes } from "./agent-builder-routes.mjs";
-import { doctorProfiles } from "../src/data/doctorProfiles.ts";
+import { doctorProfiles } from "../src/catalog/doctorProfiles.ts";
 import { getSpecialtyRecordConfig } from "../src/lib/specialtyRecords.ts";
 import { getServiceWorkflow } from "../src/lib/servicePlans.ts";
 import test from "node:test";

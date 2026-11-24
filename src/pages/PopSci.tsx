@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { PlayCircle, ChevronRight, Eye, ThumbsUp, Heart, Bookmark, BookmarkCheck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/components/Layout";
-import { listPopSci, type PopSciItem, type PopSciType } from "@/data/popsciCatalog";
+import { listPopSci, type PopSciItem, type PopSciType } from "@/catalog/popsciCatalog";
 import { usePopSciState } from "@/hooks/usePopSciState";
 import { AVATAR_WEIGHT, AVATAR_DIABETES, AVATAR_GOUT } from "@/utils/imageUtils";
 

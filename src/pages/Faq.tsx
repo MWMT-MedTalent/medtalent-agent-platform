@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/components/Layout";
-import { faqCatalog, faqCategories } from "@/data/faqCatalog";
+import { faqCatalog, faqCategories } from "@/catalog/faqCatalog";
 
 export default function Faq() {
   const [faqCategory, setFaqCategory] = useState("全部");

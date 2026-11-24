@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { getNoticeById } from "@/data/noticeCatalog";
+import { getNoticeById } from "@/catalog/noticeCatalog";
 
 export default function NoticeDetail() {
   const navigate = useNavigate();

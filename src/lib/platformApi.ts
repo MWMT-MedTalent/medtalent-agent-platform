@@ -1,5 +1,5 @@
 import type { KnowledgeDiagnostics, KnowledgeEligibility, KnowledgeExtractionRecord, KnowledgeApprovalPreflight } from './knowledgeDiagnostics';
-import type { DoctorProfile } from '../data/doctorProfiles';
+import type { DoctorProfile } from '../catalog/doctorProfiles';
 import type { NasCapabilities, NasS3PublicConfig, NasTransport } from './nasConnectors';
 import type { AgentBuilderConfig, AgentTemplate, TemplateEvaluationCase } from './agentBuilder';
 
@@ -31,7 +31,9 @@ export class ApiError extends Error {
   constructor(message: string, status: number, code?: string) { super(message); this.status = status; this.code = code; }
 }
 
-export async function platformApi<T>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+type PlatformRequestOptions = { method?: string; body?: unknown; signal?: AbortSignal };
+
+async function requestPlatform(path: string, options: PlatformRequestOptions): Promise<Response> {
   const isForm = options.body instanceof FormData;
   let response: Response;
   try {
@@ -42,6 +44,10 @@ export async function platformApi<T>(path: string, options: { method?: string; b
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError('无法连接平台服务，请确认后端已启动并检查网络。', 0);
   }
+  return response;
+}
+
+async function readPlatformJson(response: Response, path: string): Promise<unknown> {
   const raw = await response.text();
   let data: unknown;
   try { data = raw ? JSON.parse(raw) : null; } catch { throw new ApiError('平台返回了非 JSON 响应，请检查 API 地址或反向代理配置。', response.status); }
@@ -52,7 +58,12 @@ export async function platformApi<T>(path: string, options: { method?: string; b
     const message = [payload.error, nestedError.message, payload.message].find(value => typeof value === 'string');
     throw new ApiError(typeof message === 'string' ? message : `请求失败（${response.status}）`, response.status, typeof payload.code === 'string' ? payload.code : undefined);
   }
-  return data as T;
+  return data;
+}
+
+export async function platformApi<T>(path: string, options: PlatformRequestOptions = {}): Promise<T> {
+  const response = await requestPlatform(path, options);
+  return await readPlatformJson(response, path) as T;
 }
 
 export const post = <T = unknown>(path: string, body: unknown = {}) => platformApi<T>(path, { method: 'POST', body });
@@ -64,6 +75,13 @@ export const approveKnowledgeDocument = (agentSlug: string, document: KnowledgeR
 export const reindexKnowledgeDocument = (agentSlug: string, document: KnowledgeReviewTarget) => post<PlatformJob>(`/api/admin/documents/${encodeURIComponent(document.id)}/reindex`, { agentSlug, revision: document.revision, strategy: 'full' });
 export const deleteKnowledgeDocument = (agentSlug: string, document: KnowledgeReviewTarget) => remove(`/api/admin/documents/${encodeURIComponent(document.id)}`, { agentSlug, revision: document.revision });
 export const agentPath = (slug: string) => `/api/admin/agents/${encodeURIComponent(slug)}`;
+
+export async function openDraftChatStream(slug: string, body: unknown, signal: AbortSignal): Promise<Response> {
+  const path = agentPath(slug) + "/chat/stream";
+  const response = await requestPlatform(path, { method: "POST", body, signal });
+  if (!response.ok) await readPlatformJson(response, path);
+  return response;
+}
 export const errorMessage = (error: unknown) => error instanceof Error ? error.message : '操作失败，请重试。';
 export const formatTime = (value?: string) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—';
 export const formatBytes = (value: number) => value >= 1048576 ? `${(value / 1048576).toFixed(1)} MB` : value >= 1024 ? `${(value / 1024).toFixed(1)} KB` : `${value || 0} B`;

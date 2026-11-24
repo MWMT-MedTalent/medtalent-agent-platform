@@ -173,6 +173,9 @@ async function fixture(t) {
       slug: 'tang-jinsong', name: '模拟流式验收助手', hospital: '', department: '合成测试',
       specialty: '仅验证 HTTP 流交付时序', intro: '不提供实际咨询的合成测试资料',
       config: { ragEnabled: false, systemPrompt: '仅回复合成测试内容。' },
+    }, {
+      slug: 'general-stream-test', name: '普通科普模拟验收助手', department: '合成测试', specialty: '仅验证 HTTP 流交付时序',
+      config: { ragEnabled: false, systemPrompt: '仅回复合成测试内容。' },
     }],
     fetchImpl: async (url, options) => {
       providerRequests.push(url);
@@ -286,4 +289,18 @@ test('canceling a real TTS HTTP client aborts the pending upstream before its do
   assert.equal(f.ttsGate.aborted, true);
   assert.equal(f.ttsGate.doneSent, false);
   assert.deepEqual(f.providerRequests, [ttsEndpoint]);
+});
+
+test('a non-Tang agent sends text before its provider sends DONE', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  const response = await f.post('/api/chat/stream', { doctorSlug: 'general-stream-test', message: syntheticHealthQuestion }).response;
+  assertStreamHeaders(response);
+  const chat = f.read(response);
+  const first = await chat.until('delta', 'General agent first delta before provider done');
+  assert.equal(first.text, firstSentence);
+  assert.equal(f.chatGate.doneSent, false);
+  f.chatGate.releaseDone();
+  const done = await chat.until('done', 'General agent completion');
+  assert.equal(done.retrievalMode, 'none');
+  assert.deepEqual(done.citations, []);
 });

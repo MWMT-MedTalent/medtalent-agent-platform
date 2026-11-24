@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { ChartLineUpIcon, ClipboardTextIcon, FloppyDiskIcon, LockKeyIcon, NotePencilIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
-import type { DoctorExperience } from "../../data/doctorExperience";
-import type { DoctorProfile } from "../../data/doctorProfiles";
+import type { DoctorExperience } from "../../catalog/doctorExperience";
+import type { DoctorProfile } from "../../catalog/doctorProfiles";
 import { createLocalId, localDateKey, useDoctorLocalState, type DoctorHealthRecord } from "../../hooks/useDoctorLocalState";
 import { useConsumerSession } from "../../hooks/useConsumerSession";
 import { healthRecordDateKey, normalizeHealthRecords } from "../../lib/healthRecords";
@@ -32,7 +32,7 @@ export default function SpecialtyManagePanel({ doctor, onAsk }: Props) {
   const writable = canWriteBuilderData(doctor, "records");
   const today = useWellnessDay();
   const previousDay = useRef(today);
-  const config = useMemo(() => configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor)), [doctor]);
+  const config = useMemo(() => configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor.slug)), [doctor]);
   const [storedRecords, setRecords, persistence] = useDoctorLocalState<DoctorHealthRecord[]>(doctor.slug, "health-records", []);
   const cloudPending = ['pending', 'saving', 'loading'].includes(persistence.cloudStatus || '');
   const storageNotice = persistence.storage === 'cloud'

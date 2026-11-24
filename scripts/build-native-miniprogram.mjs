@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as icons from '@phosphor-icons/react';
 import { Heart as GuidanceHeart, ClipboardList as GuidanceClipboard, RotateCcw as GuidanceRepeat, ArrowRight as GuidanceArrow, ChevronUp as GuidanceChevronUp, ChevronDown as GuidanceChevronDown, X as GuidanceX, ArrowLeft as GuidanceBack, Trash2 as WellnessHistoryTrash, Check as WellnessCheck, Sparkles as WellnessSparkles } from 'lucide-react';
 import { spring, calcGeneratorDuration, getDefaultTransition } from 'motion-dom';
-import { doctorExperiences } from '../src/data/doctorExperience.ts';
+import { doctorExperiences } from '../src/catalog/doctorExperience.ts';
 import { doctorTopics } from '../src/lib/doctorTopics.ts';
 import { createNativeLoader } from './native-module-loader.mjs';
 import { TANG_MOODS } from '../src/features/tang/guidanceModel.ts';
@@ -33,7 +33,7 @@ if(path.resolve(native)!==path.resolve(sourceNative)){
 const {icon:nativeIcon}=createNativeLoader()(path.join(native,'utils/presentation.js'));
 const bundles={
   'service-plans':['src/lib/servicePlans.ts'],
-  catalog:['src/lib/builderRuntime.ts','src/data/doctorProfiles.ts','src/data/doctorExperience.ts','src/lib/doctorTopics.ts'],
+  catalog:['src/lib/builderRuntime.ts','src/catalog/doctorProfiles.ts','src/catalog/doctorExperience.ts','src/lib/doctorTopics.ts'],
   health:['src/lib/healthRecords.ts','src/lib/specialtyRecords.ts','src/lib/tangHealthRecords.ts'],
   wellness:['src/features/yuwen/types.ts','src/features/yuwen/assessmentModel.ts','src/features/yuwen/recordModel.ts','src/features/yuwen/stateModel.ts','src/features/yuwen/wellnessPractice.ts','src/features/yuwen/meditationCourses.ts'],
   guidance:['src/features/tang/guidanceModel.ts'],

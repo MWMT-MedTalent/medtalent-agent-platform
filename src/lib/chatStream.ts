@@ -36,11 +36,13 @@ export function stripChatCitationDetails<T extends ChatRetrievalMetadata>(value:
   return alreadyTitleOnly ? value : { ...value, citations };
 }
 
+export type DraftChatCitation = { title: string; text: string };
+
 export type ChatStreamEvent =
   | { type: "meta"; model?: string; crisis?: boolean; crisisCategory?: string }
   | { type: "delta"; text: string }
   | ({ type: "result"; reply?: string; text?: string; model?: string } & ChatRetrievalMetadata)
-  | ({ type: "done"; model?: string; crisis?: boolean; crisisCategory?: string } & ChatRetrievalMetadata)
+  | ({ type: "done"; model?: string; crisis?: boolean; crisisCategory?: string; draftCitations?: DraftChatCitation[] } & ChatRetrievalMetadata)
   | { type: "error"; error: string; code?: string };
 
 export type AudioStreamEvent =
@@ -48,7 +50,7 @@ export type AudioStreamEvent =
   | { type: "done" }
   | { type: "error"; error: string; code?: string };
 
-const parseEventLine = (line: string): ChatStreamEvent | undefined => {
+const parseEventLine = (line: string, includeDraftCitations: boolean): ChatStreamEvent | undefined => {
   const trimmed = line.trim();
   if (!trimmed) return undefined;
   let value: unknown;
@@ -68,6 +70,11 @@ const parseEventLine = (line: string): ChatStreamEvent | undefined => {
     crisis: typeof event.crisis === "boolean" ? event.crisis : undefined,
     crisisCategory: typeof event.crisisCategory === "string" ? event.crisisCategory : undefined,
     ...parseChatRetrieval(event),
+    ...(includeDraftCitations && Array.isArray(event.citations) ? {
+      draftCitations: event.citations.flatMap((citation): DraftChatCitation[] =>
+        citation && typeof citation.title === "string" && typeof citation.text === "string"
+          ? [{ title: citation.title, text: citation.text }] : []),
+    } : {}),
   };
   if (event.type === "result") return {
     type: "result",
@@ -104,9 +111,9 @@ async function* readNdjsonLines(response: Response): AsyncGenerator<string> {
   }
 }
 
-export async function* readChatStream(response: Response): AsyncGenerator<ChatStreamEvent> {
+export async function* readChatStream(response: Response, { includeDraftCitations = false } = {}): AsyncGenerator<ChatStreamEvent> {
   for await (const line of readNdjsonLines(response)) {
-    const event = parseEventLine(line);
+    const event = parseEventLine(line, includeDraftCitations);
     if (event) yield event;
   }
 }

@@ -90,7 +90,6 @@ function createChat({ wx, api }) {
           success(response) {
             if (settled || signal.aborted) return;
             try {
-              if ([404, 405].includes(response.statusCode)) { settled = true; clearTimeout(timer); resolve({ fallback: true }); return; }
               if (response.statusCode < 200 || response.statusCode >= 300) {
                 let data = response.data;
                 if (data instanceof ArrayBuffer) { try { data = JSON.parse(createUtf8Decoder().push(data, true)); } catch (_) { data = null; } }
@@ -114,14 +113,9 @@ function createChat({ wx, api }) {
         });
       } catch (error) { rejectStream(error); }
     });
-    const promise = stream.then(async result => {
+    const promise = stream.then(result => {
       if (signal.aborted) throw abortError();
-      if (!result.fallback) return result;
-      const data = await api.json('/api/chat', { method: 'POST', data: body, timeout: 120000, signal });
-      if (signal.aborted) throw abortError();
-      if (!data || typeof data.reply !== 'string' || !data.reply.trim()) throw new Error('智能问答未返回有效回复，请重试。');
-      append(data.reply); const tail = filter.finish(); reply += tail; if (tail && handlers.onDelta) handlers.onDelta(tail);
-      return Object.assign({ reply: reply.trim() }, parseRetrieval(data));
+      return result;
     }).finally(() => { clearTimeout(timer); active.delete(cancel); });
     return { promise, cancel };
   }

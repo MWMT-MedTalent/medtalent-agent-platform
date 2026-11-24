@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { canWriteBuilderData } from '../../lib/builderRuntime';
-import type { DoctorProfile } from '../../data/doctorProfiles';
+import type { DoctorProfile } from '../../catalog/doctorProfiles';
 import { createLocalId, useDoctorLocalState } from '../../hooks/useDoctorLocalState';
 export type BuilderAssessmentResult = { id: string; assessmentId: string; title: string; answers: number[]; score: number; createdAt: string; source?: string; definitionVersion?: string; resultLabel?: string; resultDescription?: string };
 export type BuilderAssessmentDocument = { version: 1; results: BuilderAssessmentResult[] };

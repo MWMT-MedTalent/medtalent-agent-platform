@@ -291,7 +291,6 @@ test('guest reset reports unreadable storage, failed deletion and failed identit
 });
 async function streamFixture(t, route) {
   const app = express(); app.use(express.json()); app.post('/api/chat/stream', route);
-  app.post('/api/chat', (_req, res) => res.json({ reply: '降级完整回复。', citations: [{ title: '公开来源', filename: 'private.pdf' }], retrievalMode: 'lexical' }));
   const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
   return 'http://127.0.0.1:' + server.address().port;
@@ -315,7 +314,7 @@ test('native chat handles split Chinese UTF-8, buffered fallback, notice filteri
   let text = ''; for (const byte of bytes) text += decoder.push(Uint8Array.of(byte).buffer);
   text += decoder.push(undefined, true); assert.equal(text, '中文😀');
 });
-test('native chat falls back only on missing streaming route and cancellation prevents later UI events', async t => {
+test('native chat surfaces streaming route errors without retrying as buffered JSON, and cancellation stops UI events', async t => {
   const origin = await streamFixture(t, (req, res) => {
     if (req.body.message === 'fallback') return res.status(404).json({ error: 'missing' });
     res.set('content-type', 'application/x-ndjson'); res.flushHeaders();
@@ -323,7 +322,7 @@ test('native chat falls back only on missing streaming route and cancellation pr
   });
   const runtime = createRuntime({ wx: requestHost().wx, storage: memoryStorage(), origin });
   t.after(() => runtime.dispose());
-  assert.equal((await runtime.chat.send({ doctorSlug: 'tang-jinsong', message: 'fallback' }).promise).reply, '降级完整回复。');
+  await assert.rejects(runtime.chat.send({ doctorSlug: 'tang-jinsong', message: 'fallback' }).promise, /missing/);
   let count = 0; const operation = runtime.chat.send({ doctorSlug: 'tang-jinsong', message: 'cancel' }, { onDelta: () => { count += 1; } });
   operation.cancel(); await assert.rejects(operation.promise, { name: 'AbortError' });
   await new Promise(resolve => setTimeout(resolve, 35)); assert.equal(count, 0);

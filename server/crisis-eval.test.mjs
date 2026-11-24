@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { doctorProfiles } from '../src/data/doctorProfiles.ts';
+import { doctorProfiles } from '../src/catalog/doctorProfiles.ts';
 import { routeChatForEvaluation, generateChatReply, normalizeHistory } from './chat-core.mjs';
 import { main } from '../scripts/run-crisis-eval.mjs';
 import { THRESHOLDS, parseCsv, parseHistory, parseArgs, planCases, scoreResult, summarize, renderSummary } from '../scripts/crisis-eval-lib.mjs';

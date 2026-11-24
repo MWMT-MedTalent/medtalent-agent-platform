@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Bookmark, BookmarkCheck, Heart, ExternalLink, PlayCircle } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { getPopSciItem, type PopSciType } from "@/data/popsciCatalog";
+import { getPopSciItem, type PopSciType } from "@/catalog/popsciCatalog";
 import { cn } from "@/components/Layout";
 import { usePopSciState } from "@/hooks/usePopSciState";
 

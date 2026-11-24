@@ -1,7 +1,7 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { doctorProfiles } from '../src/data/doctorProfiles.ts';
+import { doctorProfiles } from '../src/catalog/doctorProfiles.ts';
 import { routeChatForEvaluation, detectCrisisRisk, detectMedicalSafetyRisk } from '../server/chat-core.mjs';
 import { isUsableProviderCredential } from '../server/output-safety.mjs';
 import { parseArgs, parseCsv, planCases, scoreResult, summarize, renderResultsCsv, renderSummary } from './crisis-eval-lib.mjs';

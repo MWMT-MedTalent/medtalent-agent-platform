@@ -2,11 +2,12 @@ import {registerKnowledgeRecoveryRoutes} from './knowledge-recovery.mjs';
 import express from "express";
 import { registerQualificationFileRoutes } from "./builder-qualification-files.mjs";
 import { registerAgentBuilderRoutes } from "./agent-builder-routes.mjs";
+import { orderDoctorDirectory } from "./doctor-directory.mjs";
 import { assertBuilderPublishable, recordBuilderMutation, getBuilderReadiness } from "./agent-builder.mjs";
 import multer from "multer";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { doctorProfiles } from "../src/data/doctorProfiles.ts";
+import { doctorProfiles } from "../src/catalog/doctorProfiles.ts";
 import { PlatformDatabase } from "./database.mjs";
 import { MySQLPlatformDatabase } from "./mysql-database.mjs";
 import { createAuth, sameOriginWrites } from "./auth.mjs";
@@ -17,6 +18,7 @@ import { generateAgentDrafts, generateContentDraft, optimizeAgentPrompt, modelSe
 import { assertSourceScopeAvailable, normalizeAgent, normalizeContent, normalizeDocumentApproval, normalizeDocumentBatchReview, normalizeDocumentDeletion, normalizeDocumentReindex, normalizeSource, PlatformError, MAX_FILE_BYTES, now, textField, validateSlug } from "./domain.mjs";
 import { ChatServiceError, generateChatReply, generateChatReplyStream, detectChatCrisis, classifyTangQuestion } from "./chat-core.mjs";
 import { registerSpeechRoutes } from "./speech-routes.mjs";
+import { registerXiongIntakeRoutes } from "./xiong-intake-routes.mjs";
 import { validateRuntimeConfig } from "./runtime-config.mjs";
 import { acquirePlatformInstanceLeaseSync } from "./file-lease.mjs";
 import { credentialValues, safeOutputCode, safeOutputText } from "./output-safety.mjs";
@@ -461,7 +463,8 @@ export async function createPlatformApp({ env = process.env, dataDir, seedDoctor
   app.put("/api/admin/users/:id", admin, asyncRoute(async (req, res) => res.json(await auth.saveUser(req.body, actor(req), req.params.id))));
 
   app.get("/api/doctors", asyncRoute(async (_req, res) => {
-    res.json((await database.listAgents(true)).map((agent) => knowledge.publicAgent(agent, { admin: false })));
+    const doctors = (await database.listAgents(true)).map((agent) => knowledge.publicAgent(agent, { admin: false }));
+    res.json(orderDoctorDirectory(doctors));
   }));
   app.get("/api/doctors/:slug", asyncRoute(async (req, res) => {
     const doctor = await database.getAgent(req.params.slug, true);
@@ -495,7 +498,7 @@ export async function createPlatformApp({ env = process.env, dataDir, seedDoctor
     const scopeGuidance = doctor.slug === "tang-jinsong" && classifyTangQuestion(message, req.body?.history) !== "related";
     if (!draftSlug && !crisis && await business.getActiveHandoff(req, slug)) throw new PlatformError("当前会话已由工作人员接管，请在人工协助入口继续沟通。", 409, "HUMAN_HANDOFF_ACTIVE");
     if (!draftSlug && !crisis && !scopeGuidance && modelSettings(env).configured) await access.consumeRequest(slug);
-    const retrieval = crisis || scopeGuidance || !modelSettings(env).configured ? { mode: "none", citations: [] }
+    const retrieval = doctor.slug === "xiong-dajing" || crisis || scopeGuidance || !modelSettings(env).configured ? { mode: "none", citations: [] }
       : draftSlug ? await searchPendingRelease(database,slug,message,{knowledge,env,fetchImpl,pendingSnapshot:pendingRelease,agent:doctor}) || await knowledge.search(slug,message,{published:false}) : await knowledge.search(slug, message, { published: true });
     const knowledgeContext = retrieval.citations.length ? buildKnowledgeContext(retrieval.citations, { requireCitations: doctor.config?.requireCitations !== false })
       : "本次未检索到已审核且相关的知识资料。不得声称引用了知识库或编造文献、来源编号；一般知识回答必须明确局限。";
@@ -517,16 +520,18 @@ export async function createPlatformApp({ env = process.env, dataDir, seedDoctor
   });
   app.post("/api/chat", limit("chat", 30), normalChat());
   app.post("/api/admin/agents/:slug/chat", viewer, limit("chat-preview", 30), normalChat(true));
-  app.post("/api/chat/stream", limit("chat", 30), asyncRoute(async (req, res) => {
+  const streamChat = (draft = false) => asyncRoute(async (req, res) => {
     const started = Date.now();
-    const args = await chatArguments(req);
+    const args = await chatArguments(req, draft ? req.params.slug : undefined);
+    if (res.destroyed) return;
     const controller = new AbortController();
     const close = () => { if (!res.writableEnded) controller.abort(); };
     res.on("close", close);
     let completed = false;
     let model = null;
     let mode = args.retrieval.mode;
-    const citations = args.doctor.config?.requireCitations === false ? [] : publicCitationTitles(args.retrieval.citations);
+    const citations = args.doctor.config?.requireCitations === false ? []
+      : draft ? args.retrieval.citations : publicCitationTitles(args.retrieval.citations);
     try {
       const iterator = generateChatReplyStream({ ...args, signal: controller.signal });
       for await (const event of iterator) {
@@ -551,10 +556,13 @@ export async function createPlatformApp({ env = process.env, dataDir, seedDoctor
       } else throw error;
     } finally {
       res.off("close", close);
-      await database.recordUsage({ agentSlug: args.doctor.slug, model, retrievalMode: mode, success: completed, latencyMs: Date.now() - started, errorCode: completed ? null : "STREAM_INTERRUPTED" });
+      if (!draft) await database.recordUsage({ agentSlug: args.doctor.slug, model, retrievalMode: mode, success: completed, latencyMs: Date.now() - started, errorCode: completed ? null : "STREAM_INTERRUPTED" });
     }
-  }));
+  });
+  app.post("/api/chat/stream", limit("chat", 30), streamChat());
+  app.post("/api/admin/agents/:slug/chat/stream", viewer, limit("chat-preview", 30), streamChat(true));
   registerSpeechRoutes(app, { env, limit, fetchImpl, database, knowledge, viewer });
+  registerXiongIntakeRoutes(app, { env, limit, fetchImpl });
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "接口不存在。", code: "NOT_FOUND" }));
   const staticRoot = path.resolve(staticDir || path.join(root, "dist"));

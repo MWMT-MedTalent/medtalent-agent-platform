@@ -91,6 +91,25 @@ test('private preview remains unpublished and rejects anonymous or stale draft c
  const preview=await(await f.request('/api/admin/agents/private-builder/preview',undefined,true)).json();assert.equal(preview.agent.name,'私有测试');assert.equal(preview.preview,true);assert.equal(preview.draftHash.length,64);
  const changed=await f.database.requireAgent('private-builder');await f.database.saveAgent(normalizeAgent({intro:'已更新'},changed),'qa');
  const stale=await f.request('/api/admin/agents/private-builder/chat',{message:'整理记录',draftHash:preview.draftHash},true);assert.equal(stale.status,409);assert.equal((await stale.json()).code,'STALE_DRAFT');
+ const route='/api/admin/agents/private-builder/chat/stream';
+ const body={message:'整理记录',draftHash:preview.draftHash};
+ assert.equal((await f.request(route,body)).status,401);
+ const staleStream=await f.request(route,body,true);
+ assert.equal(staleStream.status,409);
+ assert.equal((await staleStream.json()).code,'STALE_DRAFT');
+
+ const currentPreview=await(await f.request('/api/admin/agents/private-builder/preview',undefined,true)).json();
+ const draftCitation={documentId:'qa-draft',title:'草稿测试来源',text:'仅供授权管理员试聊的测试片段。',score:1,chunkIndex:0};
+ f.knowledge.search=async()=>({mode:'lexical',citations:[draftCitation]});
+ const draftStream=await f.request(route,{...body,draftHash:currentPreview.draftHash},true);
+ assert.equal(draftStream.status,200);
+ assert.match(draftStream.headers.get('content-type'),/application\/x-ndjson/);
+ const frames=(await draftStream.text()).trim().split('\n').map(JSON.parse);
+ assert.equal(frames[0].type,'meta');
+ assert.ok(frames.some(frame=>frame.type==='delta'&&frame.text.includes('本地合成回答')));
+ assert.equal(frames.at(-1).type,'done');
+ assert.deepEqual(frames.at(-1).citations,[draftCitation]);
+ assert.equal(f.calls.at(-1).body.stream,true);
 });
 
 import { generateContentDraft, generateAgentDrafts } from './ai-studio.mjs';

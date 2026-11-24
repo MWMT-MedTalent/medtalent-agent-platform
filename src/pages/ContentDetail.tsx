@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { ArrowLeft, ExternalLink, LayoutGrid } from "lucide-react";
-import { getContentById } from "@/data/contentCatalog";
+import { getContentById } from "@/catalog/contentCatalog";
 import { cn } from "@/components/Layout";
 
 const typeLabel: Record<string, string> = {

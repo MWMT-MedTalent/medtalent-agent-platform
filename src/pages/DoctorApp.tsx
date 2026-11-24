@@ -1,4 +1,4 @@
-import { resolveDoctorConfig, doctorModule } from "../doctors/index";
+import { getHomepagePortraitStyle } from "../lib/doctorHomepagePortrait";
 import { tangReferenceView, TANG_TRANSCRIPT_NOTE } from '../features/tang-home/referenceNames.mjs';
 import { TangConsent } from '../features/tang-home/TangHome';
 import { useUiPrivacy } from '../features/tang-home/useUiPrivacy';
@@ -8,7 +8,7 @@ import { createTangRecordDraft, validateTangRecordDraft, mergeTangDailyRecords, 
 import { ConsumerAccountCard, ConsumerDataBoundary } from '../features/account/ConsumerAccount';
 import { useConsumerSession } from '../hooks/useConsumerSession';
 import { consumerDataStore } from '../lib/consumerData';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -18,6 +18,7 @@ import {
   BabyIcon,
   BellSimpleIcon,
   BookmarkSimpleIcon,
+  BookOpenIcon,
   BoneIcon,
   BrainIcon,
   CalendarCheckIcon,
@@ -64,13 +65,16 @@ import {
   XIcon,
   TrashIcon,
   type Icon,
+  ScrollIcon, BookOpenTextIcon, ListBulletsIcon, PlantIcon,
+  YinYangIcon, TreeStructureIcon,
+  GraphIcon,
 } from "@phosphor-icons/react";
-import { type DoctorProfile } from "../data/doctorProfiles";
+import { type DoctorProfile } from "../catalog/doctorProfiles";
 import {
   doctorExperiences,
   type DoctorExperience,
   type JourneyIconKey,
-} from "../data/doctorExperience";
+} from "../catalog/doctorExperience";
 import { useWavRecorder } from "../hooks/useWavRecorder";
 import { useDoctorResource, type PublicDoctorDetail, type PublicDoctorProfile, type PublishedContent } from "../hooks/useDoctorDirectory";
 import { getPcmStartTime, parseChatRetrieval, readAudioStream, readChatStream, stripChatCitationDetails, type ChatRetrievalMetadata } from "../lib/chatStream";
@@ -120,12 +124,15 @@ import ConsumerReportsPanel from "../features/services/ConsumerReportsPanel";
 import ConsumerServicesPanel from "../features/services/ConsumerServicesPanel";
 import ServicePlanWorksheet from "../features/services/ServicePlanWorksheet";
 import TangFeatureGrid from "../features/services/TangFeatureGrid";
+import { XiongHealthPanel, XiongLecturePage, XiongNewsPage } from "../features/xiong-home/XiongWorkspace";
+import type { DoctorCustom } from "../features/services/doctorCustom";
 import TangDoctorBio, { TangDoctorCard } from "../features/tang-home/TangDoctorBio";
 import { DoctorVideoItem, EducationArticle, SpecialtyVisitSummary, TangEducationPanel, TangVisitSummary, TangClinicPanel, TangFamilyPanel, TangMessagePanel, TangMorePanel, TangRelaxPanel, TangMedicationPanel, TangSmokingPanel } from "../features/tang-home/TangServicePanels";
 import { DEMO_PREFIX, demoReply } from "../features/tang-home/demoReplies.mjs";
-import { chenDemoReply } from "../features/services/chenEducation";
+import { chenCatalogArticles, chenDemoReply } from "../features/services/chenEducation";
 import { DoctorMaterials } from "../features/services/DoctorMaterials";
-import { getDoctorCustom, enabledGroups, noticeLines, usesUnifiedTemplate } from "../features/services/doctorCustom";
+import { doctorCustoms, enabledGroups, getDoctorPageCustom, noticeLines, usesPublishedProfileLayout, usesUnifiedPageLayout, usesUnifiedTemplate } from "../features/services/doctorCustom";
+import { type XiongPanel, xiongProfile, xiongDemoProfile, xiongDemoReply, xiongReviewNote, xiongKnowledgeGroups, xiongWelcome } from "../features/services/xiongDajing.ts";
 import { matchDoctorVideos } from "../features/services/videoMatch.mjs";
 import { emptyServicePlans, normalizeServicePlans, saveServicePlan } from "../lib/servicePlans";
 import { buildSpecialtyStats, getSpecialtyRecordConfig } from "../lib/specialtyRecords";
@@ -136,7 +143,7 @@ import "../features/tang/tang-voice.css";
 import "../features/tang-home/tang-typography.css";
 
 type Tab = DoctorTab;
-type AskNavigator = (question?: string, shareHealthRecords?: boolean, autoSend?: boolean) => void;
+type AskNavigator = (question?: string, shareHealthRecords?: boolean, autoSend?: boolean, focusInput?: boolean) => void;
 type FeatureSheetProps = {
   title: string;
   eyebrow?: string;
@@ -175,6 +182,32 @@ const navItems: { id: Tab; label: string; icon: Icon }[] = [
   { id: "me", label: "我的", icon: UserCircleIcon },
 ];
 
+// 熊老底部导航显示首页、健康问答、学说（2026-11-09 本人定）；问学保留在列表里供跳转，不在底部显示，从学说页或首页进入。
+const xiongHiddenNav: Tab = "ask";
+const xiongNavItems: { id: Tab; label: string; icon: Icon }[] = [
+  { id: "home", label: "首页", icon: HouseIcon },
+  { id: "ask", label: "问学", icon: ChatCircleDotsIcon },
+  { id: "manage", label: "健康问答", icon: ClipboardTextIcon },
+  { id: "services", label: "学说", icon: SquaresFourIcon },
+];
+
+// 只为熊老替换标签和图标，沿用统一模板的布局及导航。
+function doctorNavigation(doctor: DoctorProfile) {
+  if (doctor.slug === "xiong-dajing" && !doctor.builder) return xiongNavItems;
+  return configuredNavigation(doctor, navItems).map(item => doctor.slug === "xiong-dajing" && item.id === "ask" ? { ...item, label: "问学" } : doctor.slug === "xiong-dajing" && item.id === "services" ? { ...item, label: "学说" } : item);
+}
+const xiongServiceIcons: Record<string, Icon> = {
+  鼻五度辨证: BookOpenIcon, 胆肺假说: GraphIcon, 鼻全息论: EarIcon, "形神合一：鼻腔与情志": BrainIcon,
+  鼻腔宽大描述: RulerIcon, 量表候选: ChartLineUpIcon, 图像采集: ImageSquareIcon, 数据流程: FloppyDiskIcon,
+  辨治理论框架: TreeStructureIcon, "鼻渊·吉雷通窍汤": ScrollIcon, "鼻渊（慢性鼻窦炎）·病机与治法": YinYangIcon, "鼻渊·用药心法": LeafIcon, "鼻渊·核心药组": GraphIcon, "鼻鼽·辨治路径": TreeStructureIcon, "鼻鼽（过敏性鼻炎）·辨治思路": YinYangIcon, "鼻鼽·从少阳论治": YinYangIcon, "失嗅·辨治思路": BookOpenIcon, "鼻鼽·五度辨治": BookOpenIcon, "鼻鼽·五龙颗粒": ScrollIcon, "鼻鼽·配伍心法": LeafIcon,
+  人物信息: UserCircleIcon, 传承工作站: HouseIcon, 学习班信息: CalendarDotsIcon, 文献出处: FileTextIcon, 神经免疫调节: WaveSineIcon,
+};
+
+const xiongSplitLabel = (label: string) => {
+  const [section, short] = label.includes("·") ? label.split("·") : [undefined, label];
+  return { section: section?.replace(/（[^）]*）/, ""), short };
+};
+
 function createGenericExperience(doctor: DoctorProfile): DoctorExperience {
   const accent = /^#[0-9a-f]{6}$/i.test(doctor.accent) ? doctor.accent : "#4e988f";
   const accentRgb = [1, 3, 5].map((position) => parseInt(accent.slice(position, position + 2), 16)).join(", ");
@@ -191,9 +224,9 @@ function createGenericExperience(doctor: DoctorProfile): DoctorExperience {
       { icon: "calendar", title: "梳理生活习惯", description: "补充睡眠、饮食、活动等信息" },
       { icon: "stethoscope", title: "准备咨询问题", description: "整理需要向专业人员了解的事项" },
     ],
-    concerns: (doctor.quickQuestions.length ? doctor.quickQuestions : ["如何整理健康问题，方便线下咨询？", "日常健康记录应该包含哪些信息？"]).slice(0, 2).map((title) => ({ icon: "clipboard", title, description: "进入智能问答，进一步了解相关信息" })),
+    concerns: (doctor.quickQuestions.length ? doctor.quickQuestions : ["如何整理健康问题，方便线下咨询？", "日常健康记录应该包含哪些信息？"]).slice(0, doctor.slug === "xiong-dajing" ? doctor.quickQuestions.length : 2).map((title) => ({ icon: "clipboard", title, description: "进入智能问答，进一步了解相关信息" })),
     reminder: "记录仅供个人梳理和就医准备，不替代专业诊疗。",
-    theme: { accent, accentStrong: "#31564f", accentRgb, surface: doctor.accentSoft || "#eaf5ef", canvas: "#f7f3ea", ink: "#143c38" },
+    theme: doctorCustoms[doctor.slug]?.theme || { accent, accentStrong: "#31564f", accentRgb, surface: doctor.accentSoft || "#eaf5ef", canvas: "#f7f3ea", ink: "#143c38" },
   };
 }
 
@@ -224,7 +257,7 @@ function DoctorPhoto({ doctor, className }: { doctor: DoctorProfile; className: 
       {doctor.portrait && !failed ? (
         <img src={doctor.portrait} alt={`${doctor.name}头像`} onError={() => setFailedPortrait(doctor.portrait)} />
       ) : (
-        <span className="journey-photo-fallback">{doctor.name.slice(0, 1)}</span>
+        <span className="journey-photo-fallback">{doctor.slug === "xiong-dajing" ? "熊" : doctor.name.slice(0, 1)}</span>
       )}
     </span>
   );
@@ -306,7 +339,171 @@ function parseChatSafety(value: unknown): ChatSafetyMetadata {
   };
 }
 
-function CrisisHelpCard({ safety, reply }: { safety: ChatSafetyMetadata; reply?: string }) {
+function XiongPanelView({ panel }: { panel: XiongPanel }) {
+  const [selected, setSelected] = useState(0);
+  if (panel.kind === "steps") return <ol className="xiong-panel-steps">{panel.steps.map(step => <li key={step.title}><b>{step.title}</b><p>{step.text}</p></li>)}</ol>;
+  if (panel.kind === "degrees") return <div className="xiong-panel-degrees">{panel.cases.map(item => <details key={item.tag}><summary>{item.tag}：{item.disease}</summary><p>{item.text}</p></details>)}</div>;
+  const current = panel.herbs[selected];
+  return <div className="xiong-panel-herbs">
+    <div role="group" aria-label="核心药物">{panel.herbs.map((herb, index) => <button type="button" key={herb.name} aria-pressed={index === selected} className={index === selected ? "is-selected" : current.related.includes(herb.name) ? "is-related" : ""} onClick={() => setSelected(index)}>{herb.name}</button>)}</div>
+    <p aria-live="polite"><b>{current.name}</b>{current.related.length ? `（关联：${current.related.join("、")}）` : ""}：{current.note}</p>
+  </div>;
+}
+
+const xiongDoctrineTabs = [
+  { char: "理", label: "理论渊源" },
+  { char: "法", label: "辨治理法", group: "理法" },
+  { char: "方", label: "特色方药" },
+  { char: "药", label: "核心用药" },
+];
+
+const xiongDoctrineIcons: Record<string, React.ReactNode> = {
+  理: <><rect x="4" y="4" width="16" height="16" rx="1" /><line x1="9" y1="4" x2="9" y2="20" /><line x1="15" y1="4" x2="15" y2="20" /><line x1="4" y1="12" x2="20" y2="12" /></>,
+  法: <><path d="M12 4 L4 20 L20 20 Z" /><line x1="12" y1="4" x2="12" y2="20" /><line x1="8" y1="12" x2="16" y2="12" /></>,
+  方: <><rect x="5" y="5" width="14" height="14" rx="2" transform="rotate(45 12 12)" /><path d="M12 5 v14 M5 12 h14" strokeDasharray="2 2" /></>,
+  药: <path d="M12 21 V10 M12 10 C12 10 7 13 5 7 C5 7 10 5 12 10 Z M12 10 C12 10 17 13 19 7 C19 7 14 5 12 10 Z" strokeLinecap="round" />,
+};
+
+const xiongDegreeRows = [
+  { degree: "髓度", organ: "肾", part: "上鼻甲、鼻骨、鼻顶" },
+  { degree: "枢度", organ: "肝胆", part: "中鼻甲、中鼻道" },
+  { degree: "血度", organ: "心", part: "鼻中隔" },
+  { degree: "气度", organ: "肺", part: "下鼻甲、下鼻道" },
+  { degree: "肉度", organ: "脾", part: "鼻尖、鼻翼、鼻前庭" },
+];
+
+function XiongDegreeDiagram() {
+  return <section className="xiong-degrees" aria-label="鼻五度与脏腑对应">
+    <h2>鼻五度与脏腑对应</h2>
+    <ul>{xiongDegreeRows.map(row => <li key={row.degree}><i>{row.organ}</i><b>{row.degree}</b><span>{row.part}</span></li>)}</ul>
+  </section>;
+}
+
+const xiongDoctrineKey = "xiong-doctrine-active";
+function XiongDoctrine({ groups, render }: { groups: DoctorCustom["featureGroups"]; render: (groups: DoctorCustom["featureGroups"]) => React.ReactNode }) {
+  // 从问学返回学说时回到原来选中的理、法、方、药。
+  const [active, setActiveState] = useState(() => { try { const saved = window.sessionStorage.getItem(xiongDoctrineKey); return xiongDoctrineTabs.some(item => item.char === saved) ? saved! : "理"; } catch { return "理"; } });
+  const setActive = (char: string) => { setActiveState(char); try { window.sessionStorage.setItem(xiongDoctrineKey, char); } catch { /* 本次仍可切换。 */ } };
+  const tab = xiongDoctrineTabs.find(item => item.char === active)!;
+  const title = tab.group ?? tab.label;
+  const isFixed = (name: string) => xiongDoctrineTabs.every(item => (item.group ?? item.label) !== name);
+  return <>
+    <nav className="xiong-doctrine-nav" aria-label="理法方药">{xiongDoctrineTabs.map(item => <button key={item.char} type="button" aria-pressed={item.char === active} className={item.char === active ? "is-active" : ""} onClick={() => setActive(item.char)}>{item.char === active ? <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">{xiongDoctrineIcons[item.char]}</svg> : <b>{item.char}</b>}<span>{item.label}</span></button>)}</nav>
+    {active === "理" && <XiongDegreeDiagram />}
+    {render(groups.filter(group => group.title === title || isFixed(group.title)))}
+  </>;
+}
+
+// 学说页顶部的问学入口（2026-11-09 本人定，修改需求第十八、十九节）。快捷问题只填进输入框，由用户自己发送。
+function XiongAskCard({ questions, onAsk }: { questions: string[]; onAsk: AskNavigator }) {
+  return <section className="xiong-ask-card" aria-label="看学说 · 问学">
+    <header><h2>看学说 · 问学</h2><small>结合资料，标注出处</small></header>
+    <p>问学说源流，问方名配伍。</p>
+    <div className="xiong-ask-quick">{questions.map(question => <button key={question} type="button" onClick={() => onAsk(question)}><i aria-hidden="true">问</i><span>{question}</span><b aria-hidden="true">↗</b></button>)}</div>
+    <button type="button" className="xiong-ask-bar" onClick={() => onAsk("", false, false, true)}><b>进入问学 →</b></button>
+    <p className="xiong-ask-audience">专供中医学习者与医师研习学说；个人健康问题请到医院面诊。</p>
+  </section>;
+}
+
+// 首页两个入口按“要做的事”分：求诊去健康问答，求学去学说页（11-09 本人定：不用按身份写的标题）。整张小卡可点，左上图标、标题、一行说明、右下箭头。
+function XiongEntryCards({ onPatient, onLearner }: { onPatient?: () => void; onLearner?: () => void }) {
+  const doors = [
+    { key: "patient", title: "求诊", text: "诊前问诊 · 情志自测", icon: ClipboardTextIcon, onClick: onPatient },
+    { key: "learner", title: "求学", text: "看学说 · 问学", icon: BookOpenIcon, onClick: onLearner },
+  ];
+  return <nav className="xiong-door-row" aria-label="求诊与求学入口">
+    {doors.map(({ key, title, text, icon: DoorIcon, onClick }) => <button key={key} type="button" className={`xiong-door is-${key}`} onClick={onClick} aria-label={`${title}：${text}`}>
+      <i aria-hidden="true"><DoorIcon size={20} /></i>
+      <b>{title}</b>
+      <span>{text}</span>
+      <em aria-hidden="true"><CaretRightIcon size={16} /></em>
+    </button>)}
+  </nav>;
+}
+
+// 师承脉络先不放首页（2026-11-09 本人定），全部介绍里仍有。
+const xiongCardTabs = ["简介", "学术成就"] as const;
+
+function XiongDoctorCard({ onAll }: { onAll?: () => void }) {
+  const [active, setActive] = useState<typeof xiongCardTabs[number]>("简介");
+  return <section className="tang-card" aria-label="名医大德">
+    <header><h2>名医大德</h2><button type="button" onClick={onAll}>全部介绍<CaretRightIcon size={14} /></button></header>
+    <div className="tang-card-tabs" role="tablist" aria-label="名医大德分类">{xiongCardTabs.map(tab => <button key={tab} type="button" role="tab" aria-selected={tab === active} className={tab === active ? "is-active" : ""} onClick={() => setActive(tab)}>{tab}</button>)}</div>
+    <div className="tang-card-panel" role="tabpanel" aria-label={active}>
+      {active === "简介" && <p>{xiongProfile.intro}</p>}
+      {active === "学术成就" && <p>{xiongProfile.achievements}</p>}
+    </div>
+    <small className="xiong-photo-note">头像图片来自公开渠道</small>
+  </section>;
+}
+
+// 小程序 web-view 只能打开已配置的业务域名，视频号和公众号链接点了没反应，改为复制链接让用户到微信聊天里打开。
+function inMiniProgram() {
+  return /miniProgram/i.test(navigator.userAgent) || (window as Window & { __wxjs_environment?: string }).__wxjs_environment === "miniprogram";
+}
+
+async function copyText(text: string) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* 部分 WebView 不支持，改用旧方法 */ }
+  const field = document.createElement("textarea");
+  field.value = text; field.setAttribute("readonly", ""); field.style.position = "fixed"; field.style.opacity = "0";
+  document.body.appendChild(field); field.select();
+  const copied = document.execCommand("copy");
+  field.remove();
+  return copied;
+}
+
+function useWechatLinkCopy() {
+  const [copyNote, setCopyNote] = useState<{ href: string; copied: boolean } | null>(null);
+  const openInWechat = (href: string) => (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!inMiniProgram()) return;
+    event.preventDefault();
+    void copyText(href).then(copied => setCopyNote({ href, copied }));
+  };
+  const note = copyNote && <p className="xiong-copy-note" role="status">{copyNote.copied ? "小程序内无法直接打开，链接已复制，请粘贴到微信聊天中点开。" : "小程序内无法直接打开，请长按下方链接复制，粘贴到微信聊天中点开："}{!copyNote.copied && <span>{copyNote.href}</span>}</p>;
+  return { openInWechat, note };
+}
+
+// 首页卡片点开先进站内详情页（小程序里外链打不开，本人 11-11 要求“能跳转”）；详情页里再放原文链接。
+function XiongLinkCard({ title, allLabel, cover, label, source, isVideo, onOpen }: { title: string; allLabel: string; cover?: string; label: string; source: string; isVideo?: boolean; onOpen: () => void }) {
+  return <section className="tang-home-videos xiong-slots" aria-label={title}>
+    <header className="xiong-slot-head"><h2>{title}</h2><button type="button" onClick={onOpen}>{allLabel}<CaretRightIcon size={14} /></button></header>
+    <button type="button" className="xiong-link-card" onClick={onOpen}>
+      <span className={isVideo ? "xiong-link-cover is-video" : "xiong-link-cover"}>{cover ? <img src={cover} alt="" /> : <small className="xiong-cover-placeholder">封面待提供</small>}{isVideo && <i aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg></i>}</span>
+      <b>{label}</b><small>{source}{cover && " · 封面图片来自公开渠道"}</small>
+    </button>
+  </section>;
+}
+
+function XiongLectureSheet({ onAsk }: { onAsk: (question: string) => void }) {
+  const { openInWechat, note } = useWechatLinkCopy();
+  return <>{note}<XiongLecturePage onAsk={onAsk} onOpen={(lecture, event) => lecture.href && openInWechat(lecture.href)(event)} /></>;
+}
+
+function XiongNewsSheet({ onAsk }: { onAsk: (question: string) => void }) {
+  const { openInWechat, note } = useWechatLinkCopy();
+  return <>{note}<XiongNewsPage onAsk={onAsk} onOpen={(item, event) => item.href && openInWechat(item.href)(event)} /></>;
+}
+
+function XiongProfileSheet() {
+  return <div className="xiong-profile">
+    <section>
+      <h2 className="xiong-profile-name">{xiongProfile.name}</h2>
+      <ul className="xiong-profile-honors">{xiongProfile.honors.map(honor => <li key={honor}>{honor}</li>)}</ul>
+      <p>{xiongProfile.intro}</p>
+      <p>{xiongProfile.achievements}</p>
+    </section>
+    <section>
+      <h3>传承脉络</h3>
+      <ol className="xiong-profile-lineage">{xiongProfile.lineage.map(line => <li key={line}>{line}</li>)}</ol>
+    </section>
+    <section>
+      <h3>溯源与文献出处</h3>
+      <ul className="xiong-profile-refs">{xiongProfile.references.map(reference => <li key={reference}><BookOpenTextIcon size={16} aria-hidden="true" /><span>{reference}</span></li>)}</ul>
+    </section>
+  </div>;
+}
+
+function CrisisHelpCard({ safety, reply, doctorSlug }: { safety: ChatSafetyMetadata; reply?: string; doctorSlug?: string }) {
   if (!safety.crisis) return null;
   const emergency = safety.crisisCategory === "medical_emergency" || safety.crisisCategory === "overdose";
   const urgent = safety.crisisCategory === "psychosis_urgent";
@@ -314,8 +511,9 @@ function CrisisHelpCard({ safety, reply }: { safety: ChatSafetyMetadata; reply?:
   const kind = emergency ? "emergency" : urgent ? "urgent" : "psychological";
   return <aside className={`journey-crisis-card journey-chat-crisis-card is-${kind}`} role="alert">
     <div><b>{uncertain ? "先确认你的安全" : emergency ? "情况可能很紧急" : urgent ? "建议尽快就诊" : "你不是一个人"}</b>
-      <p>{uncertain ? "先了解当前情况，及时获得支持。" : emergency ? "请立即求助，并请身边的人陪你。" : urgent ? "请在家人陪同下，尽快到精神科或临床心理科就诊。" : "请联系可信任的人陪在身边，一起寻求专业支持。"}</p>
+      <p>{uncertain ? "先了解当前情况，及时获得支持。" : emergency ? "请立即求助，并请身边的人陪你。" : urgent ? (doctorSlug === "xiong-dajing" ? "请在家人陪同下，尽快到中医耳鼻喉科、精神心理科或相关专科就诊评估。" : "请在家人陪同下，尽快到精神科或临床心理科就诊。") : "请联系可信任的人陪在身边，一起寻求专业支持。"}</p>
       {uncertain && reply && <p>{reply}</p>}
+      {emergency && doctorSlug === "xiong-dajing" && <p>察觉到您当前情况危急，诸如突发剧痛或气促等急症，请立即前往急诊科或拨打 120 寻求现代医疗救治。</p>}
       <div>{!emergency && !urgent && <><a href="tel:96525">浙江省心理援助热线 96525</a><a href="tel:12356">全国心理援助热线 12356</a></>}
         <a href="tel:120">{emergency ? "一键拨打 120" : "紧急时拨打 120"}</a></div>
     </div>
@@ -332,6 +530,20 @@ const stripStoredCitationDetails = (messages: DoctorChatMessage[]) => {
   return changed ? sanitized : messages;
 };
 
+function PublishedContentDetail({ content, onAsk, research = false, onOpenRelated }: { onOpenRelated?: (title: string) => void; content: PublishedContent & { question?: string; panel?: XiongPanel; related?: string[]; basis?: string; sourceLine?: string; figures?: { src: string; alt: string; caption: string }[] }; onAsk: AskNavigator; research?: boolean }) {
+  return <>
+    {content.sourceLine && <small className="xiong-source-line">文献出处：{content.sourceLine}</small>}
+    {content.basis && <p className="xiong-basis">对应治法：{content.basis}</p>}
+    {content.summary && content.summary !== content.body && <p className="journey-feature-lead">{content.summary}</p>}
+    {content.figures?.map(figure => <figure className="journey-detail-figure" key={figure.caption}>{figure.src ? <a href={figure.src} target="_blank" rel="noreferrer"><img src={figure.src} alt={figure.alt} loading="lazy" /></a> : <div className="xiong-cover-placeholder">图片待提供</div>}<figcaption>{figure.caption}</figcaption></figure>)}
+    {content.panel && <XiongPanelView panel={content.panel} />}
+    <div className="journey-published-body">{formatMedicalText(content.body || content.summary || "暂无补充正文。")}</div>
+    {content.related && onOpenRelated && <div className="xiong-related"><b>相关特色方药</b>{content.related.map(title => <button type="button" key={title} onClick={() => onOpenRelated(title)}>{title}<CaretRightIcon size={13} /></button>)}</div>}
+    <button type="button" className="journey-primary-button" onClick={() => onAsk(content.question || `我想进一步了解“${content.title}”。`)}><ChatCircleDotsIcon size={17} /> 继续了解相关问题</button>
+    <p className="journey-sheet-disclaimer"><ShieldCheckIcon size={14} /> {research ? "演示内容不替代诊疗。" : "内容仅用于健康科普与就医准备，不替代专业诊疗。"}</p>
+  </>;
+}
+
 function PublishedContentSection({ content, onAsk, title = "最新发布" }: { content: PublishedContent[]; onAsk: AskNavigator; title?: string }) {
   const [selected, setSelected] = useState<PublishedContent | null>(null);
   if (!content.length) return null;
@@ -346,10 +558,7 @@ function PublishedContentSection({ content, onAsk, title = "最新发布" }: { c
     </div>
     <AnimatePresence>
       {selected && <FeatureSheet title={selected.title} eyebrow={contentTypeLabels[selected.type]} onClose={() => setSelected(null)}>
-        {selected.summary && selected.summary !== selected.body && <p className="journey-feature-lead">{selected.summary}</p>}
-        <div className="journey-published-body">{formatMedicalText(selected.body || selected.summary || "暂无补充正文。")}</div>
-        <button type="button" className="journey-primary-button" onClick={() => { onAsk(`我想进一步了解“${selected.title}”。`); setSelected(null); }}><ChatCircleDotsIcon size={17} /> 继续了解相关问题</button>
-        <p className="journey-sheet-disclaimer"><ShieldCheckIcon size={14} /> 内容仅用于健康科普与就医准备，不替代专业诊疗。</p>
+        <PublishedContentDetail content={selected} onAsk={question => { onAsk(question); setSelected(null); }} />
       </FeatureSheet>}
     </AnimatePresence>
   </section>;
@@ -358,7 +567,7 @@ function PublishedContentSection({ content, onAsk, title = "最新发布" }: { c
 const chatMessageBody = (message: DoctorChatMessage) => message.role === "assistant" && !message.error
   ? stripChatDisclaimer(message.text) : message.text;
 
-function MessageCitations({ message, showDisclaimer = false, enabled = true, hideEmpty = false, tang = false }: { message: DoctorChatMessage; showDisclaimer?: boolean; enabled?: boolean; hideEmpty?: boolean; tang?: boolean }) {
+function MessageCitations({ message, showDisclaimer = false, enabled = true, hideEmpty = false, tang = false, research = false }: { message: DoctorChatMessage; showDisclaimer?: boolean; enabled?: boolean; hideEmpty?: boolean; tang?: boolean; research?: boolean }) {
   const { citations, retrievalMode } = parseChatRetrieval(message);
   const tangView = tang ? tangReferenceView(citations || []) : null;
   const [excerpt,setExcerpt] = useState<{title:string;excerpt:string;shareUrl:string}|null>(null);
@@ -376,7 +585,7 @@ function MessageCitations({ message, showDisclaimer = false, enabled = true, hid
     <ol>{citations.map((citation, index) => <li key={`${citation.title}:${index}`}><span>[{index + 1}]</span>{citation.title}{citation.shareUrl && <button type="button" onClick={()=>void openExcerpt(citation.shareUrl!)}>阅读授权片段</button>}</li>)}</ol>
     </details> : enabled && !hideEmpty && (retrievalMode === "none" || showDisclaimer) ? <p className="journey-no-citations">参考资料：本次回答未附知识库引用。</p> : null}
     {citationError && <p role="alert">{citationError}</p>}{excerpt && <FeatureSheet title={excerpt.title} onClose={()=>setExcerpt(null)}><p style={{whiteSpace:"pre-wrap"}}>{excerpt.excerpt}</p><p>经授权公开的引用片段，仅供科普参考。</p><button type="button" onClick={()=>void navigator.clipboard.writeText(window.location.origin+excerpt.shareUrl.replace("/api/citations/","/references/")).then(()=>setCitationError("分享链接已复制。"),()=>setCitationError("请手动复制阅读页链接。"))}>复制分享链接</button></FeatureSheet>}
-    {showDisclaimer && <p className="journey-reply-disclaimer" role="note">{CHAT_DISCLAIMER}</p>}
+    {showDisclaimer && <p className="journey-reply-disclaimer" role="note">{research ? "AI 生成，供学习参考，请以医生面诊为准。" : "以上内容由AI生成，仅供健康科普参考，不构成诊断或治疗建议"}</p>}
   </>;
 }
 
@@ -451,7 +660,7 @@ function AssessmentSheet({
                 value={note}
                 maxLength={300}
                 onChange={(event) => setNote(event.target.value)}
-                placeholder={resolveDoctorConfig(doctor)?.records.placeholder ?? "可补充时间、程度、变化或其他想记录的信息"}
+                placeholder={doctor.slug === "tang-jinsong" ? "例如：入睡约 30 分钟、夜醒 2 次，焦虑 6/10，白天工作效率下降" : "可补充时间、程度、变化或其他想记录的信息"}
               />
               <small>{note.length} / 300</small>
             </label>
@@ -523,7 +732,13 @@ function HomePanel({
   onManage,
   onExpert,
   onPrepare,
+  onTheory,
+  onTheoryItem,
+  onDoctrine,
 }: {
+  onDoctrine?: () => void;
+  onTheory?: (group?: string) => void;
+  onTheoryItem?: (title: string) => void;
   onPrepare?: () => void;
   onExpert?: () => void;
   doctor: PublicDoctorDetail;
@@ -532,35 +747,37 @@ function HomePanel({
   onWellnessOpen?: (view: WellnessView) => void;
   onManage: () => void;
 }) {
-  const custom = getDoctorCustom(doctor);
   const reduced = useReducedMotion();
   const [assessmentOpen, setAssessmentOpen] = useState(false);
   const [recordSection, setRecordSection] = useState<TangRecordSection>("all");
   const isTang = usesTangRecords(doctor);
-  const unified = usesUnifiedTemplate(doctor);
+  const unified = usesUnifiedPageLayout(doctor);
+  const publishedProfileLayout = usesPublishedProfileLayout(doctor);
+  const custom = getDoctorPageCustom(doctor);
   const today = useWellnessDay();
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [records, setRecords] = useDoctorLocalState<DoctorHealthRecord[]>(doctor.slug, "health-records", []);
   const [dailyTasks, setDailyTasks] = useDoctorLocalState<DoctorDailyTasks>(doctor.slug, "health-daily-tasks", createDailyTasks(experience.steps.length));
   const [privacy] = useUiPrivacy(doctor.slug);
-  const HeroIcon = journeyIcons[experience.heroIcon];
-  const usesGrowthArtwork = resolveDoctorConfig(doctor)?.theme.heroArtwork === "growth" && experience.primaryTitle.includes("生长");
+  const isXiong = doctor.slug === "xiong-dajing";
+  const HeroIcon = isXiong ? BookOpenIcon : journeyIcons[experience.heroIcon];
+  const usesGrowthArtwork = doctor.slug === "fu-junfen" && experience.primaryTitle.includes("生长");
   const tasks = normalizeDailyTasks(dailyTasks, experience.steps.length);
-  const sortedRecords = useMemo(() => sortHealthRecords(records, new Date(), 370, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor)) : undefined), [records, doctor]);
+  const sortedRecords = useMemo(() => sortHealthRecords(records, new Date(), 370, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor.slug)) : undefined), [records, doctor]);
   const todayHomeRecord = records.find((record) => record.source === "home" && healthRecordDateKey(record) === today);
   const todayTangRecord = usesTangRecords(doctor)
     ? mergeTangDailyRecords(sortedRecords, localDateKey())
     : undefined;
   const todayTangMetrics = usesTangRecords(doctor) ? buildHealthTrend(records, 1)[0]?.metrics : undefined;
-  const specialtyConfig = configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor));
-  const isSpecialty = Boolean(doctor.builder) || !["sleep-mood-function", "legacy"].includes(doctorModule(doctor, "records")?.variant || "standard");
+  const specialtyConfig = configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor.slug));
+  const isSpecialty = Boolean(doctor.builder) || !["tang-jinsong", "yu-wen"].includes(doctor.slug);
   const specialtyToday = buildSpecialtyStats(records, specialtyConfig, 1).trend[0]?.measurements;
   const homeSteps = isSpecialty ? specialtyConfig.fields.slice(0, 3).map((field) => ({
     icon: "clipboard" as JourneyIconKey,
     title: field.label,
     description: specialtyToday?.[field.key] === undefined ? field.hint || `按实际情况填写${field.unit ? `，单位：${field.unit}` : ""}`
       : `今日已填：${field.key === "menstrualStatus" ? (specialtyToday[field.key] === 1 ? "正在经期" : "不在经期") : `${specialtyToday[field.key]} ${field.unit}`}`,
-  })) : isTang ? experience.steps.map((step, index) => ({ ...step, description: resolveDoctorConfig(doctor)?.records.steps[index] || step.description })) : experience.steps;
+  })) : isTang ? experience.steps.map((step, index) => ({ ...step, description: ["记录时长、入睡耗时与夜醒", "记录情绪稳定度与焦虑程度", "记录白天精力与生活影响"][index] || step.description })) : experience.steps;
   const displayedCompleted = usesTangRecords(doctor) ? [
     todayTangMetrics?.sleepDurationMinutes !== undefined || todayTangMetrics?.sleepLatencyMinutes !== undefined || todayTangMetrics?.nightAwakenings !== undefined,
     todayTangMetrics?.moodScore !== undefined || todayTangMetrics?.anxietyScore !== undefined,
@@ -614,20 +831,25 @@ function HomePanel({
 
   const homeResources = <>
     <motion.section className="journey-concerns" {...fadeUp(reduced)}>
-      <header><div><span className="journey-eyebrow">{unified && !isTang ? "FAQ" : "WEEKLY FOCUS"}</span><h2>{unified && !isTang ? "常见问题" : "本周大家最关心"}</h2></div><ChatCircleDotsIcon size={24} weight="duotone" /></header>
-      {experience.concerns.map((item) => <button key={item.title} onClick={() => onAsk(item.title)}><span><JourneyIcon name={item.icon} size={22} /></span><div><b>{item.title}</b><p>{item.description}</p></div><CaretRightIcon size={18} /></button>)}
+      <header><div>{!isXiong && <span className="journey-eyebrow">{unified && !isTang ? "FAQ" : "WEEKLY FOCUS"}</span>}{isXiong ? <h3>问学举隅</h3> : <h2>{unified && !isTang ? "常见问题" : "本周大家最关心"}</h2>}</div><ChatCircleDotsIcon size={24} weight="duotone" /></header>
+      {(isXiong ? experience.concerns.filter((_, index) => [0, 1, 4].includes(index)) : experience.concerns).map((item) => <button key={item.title} onClick={() => onAsk(item.title)}><span>{isXiong ? <BookOpenIcon size={22} weight="duotone" /> : <JourneyIcon name={item.icon} size={22} />}</span><div><b>{item.title}</b>{!isXiong && <p>{item.description}</p>}</div><CaretRightIcon size={18} /></button>)}
     </motion.section>
     {componentEnabled(doctor, "content") && <PublishedContentSection content={doctor.content} onAsk={onAsk} />}
   </>;
 
   const tangBio = unified ? custom?.bio : undefined;
+  const introPhoto = custom?.introPhoto;
+  const introPhotoStyle = introPhoto ? getHomepagePortraitStyle(
+    introPhoto,
+    introPhoto === doctor.portrait ? doctor.portraitPosition : undefined,
+  ) : undefined;
 
   return (
     <div className={`journey-home${unified ? " journey-tang-home" : ""}`}>
       <section className="journey-hero">
         <div className="journey-topbar">
-          <div className="journey-brandline"><span><BabyIcon size={17} weight="duotone" /></span><b>{experience.tagline}</b></div>
-          {(resolveDoctorConfig(doctor)?.home.showNotice ?? true) && <div className="journey-notice-wrap">
+          <div className="journey-brandline"><span>{isXiong ? <BookOpenIcon size={17} weight="duotone" /> : <BabyIcon size={17} weight="duotone" />}</span><b>{isXiong ? xiongReviewNote : experience.tagline}</b></div>
+          {doctor.slug !== "yu-wen" && (doctor.slug !== "xiong-dajing" || componentEnabled(doctor, "records")) && <div className="journey-notice-wrap">
             <button className="journey-icon-button" onClick={() => setNoticeOpen((value) => !value)} aria-label="查看提醒" aria-expanded={noticeOpen}>
               <BellSimpleIcon size={20} weight="regular" />
               {privacy.reminders && <i />}
@@ -645,12 +867,15 @@ function HomePanel({
 
         <motion.div className="journey-doctor-heading" {...fadeUp(reduced)}>
           <div className="journey-doctor-copy">
-            <span className="journey-eyebrow">{experience.eyebrow}</span>
-            <div className="journey-name-row"><h1>{doctor.name}</h1><span>{tangBio?.department ?? doctor.department}</span>{onExpert && !tangBio && <button type="button" className="tang-expert-link" onClick={onExpert}>专家介绍 ›</button>}</div>
-            <p>{doctor.hospital}</p>
-            <h2>{resolveDoctorConfig(doctor)?.home.heroTitle ?? doctor.specialty}</h2>
+            {!isXiong && <span className="journey-eyebrow">{experience.eyebrow}</span>}
+            <div className="journey-name-row"><h1>{isXiong ? "熊大经" : doctor.name}</h1><span>{isXiong ? "全国名中医" : tangBio?.department ?? doctor.department}</span>{onExpert && !tangBio && !isXiong && <button type="button" className="tang-expert-link" onClick={onExpert}>{isXiong ? "医家小传" : "专家介绍"} ›</button>}</div>
+            <p>{isXiong ? "成都中医药大学教授" : doctor.hospital}</p>
+            <h2>{isTang ? "一起梳理困扰，找到下一步" : isXiong ? "鼻病与情志 · 理论渊源与辨治" : doctor.specialty}</h2>
           </div>
-          {tangBio && custom!.introPhoto ? <div className="journey-hero-art is-tang-photo"><img src={custom!.introPhoto} alt={`${doctor.name}医生`} /><b aria-hidden="true">AI</b></div> : <div className={`journey-hero-art ${usesGrowthArtwork ? "has-image" : ""}`} aria-hidden="true">
+          {(tangBio || isXiong || publishedProfileLayout) && introPhoto ? <div className="journey-hero-art is-tang-photo">
+            <img src={introPhoto} alt={`${doctor.name}医生`} style={introPhotoStyle} />
+            <b aria-hidden="true">AI</b>
+          </div> : <div className={`journey-hero-art ${usesGrowthArtwork ? "has-image" : ""}`} aria-hidden="true">
             {usesGrowthArtwork ? (
               <img src="/assets/doctors/fu-growth-hero.png" alt="" />
             ) : (
@@ -659,18 +884,32 @@ function HomePanel({
           </div>}
         </motion.div>
         <div className="journey-specialty-tags">
-          {(tangBio ? tangBio.tags : doctor.topics.slice(0, 3)).map((topic) => <span key={topic}>{topic}</span>)}
+          {(isXiong ? ["熊氏耳鼻喉科第五代传人", "国务院特殊津贴专家"] : (tangBio ? tangBio.tags : doctor.topics.slice(0, 3))).map((topic) => <span key={topic}>{topic}</span>)}
         </div>
-        {resolveDoctorConfig(doctor)?.home.showStartCard && <div className="journey-tang-start">
-          <button className="journey-primary-button" onClick={() => onAsk()}><ChatCircleDotsIcon size={20} weight="fill" /> 开始对话 <CaretRightIcon size={18} /></button>
-          <p>{resolveDoctorConfig(doctor)?.home.startHint ?? doctor.intro}</p>
+        {(unified || isXiong) && <div className="journey-tang-start">
+          <button className="journey-primary-button" onClick={() => onAsk()}><ChatCircleDotsIcon size={20} weight="fill" /> {isXiong ? "入门问学" : "开始对话"} <CaretRightIcon size={18} /></button>
+          <p>{isXiong ? "问学说源流，问方名配伍。" : isTang ? "聊聊最近的睡眠、情绪，或你正在经历的困扰。" : doctor.intro}</p>
         </div>}
       </section>
 
+      {isXiong && <>
+        <XiongEntryCards onPatient={onManage} onLearner={onDoctrine} />
+        <XiongDoctorCard onAll={onExpert} />
+        <XiongLinkCard onOpen={() => onTheoryItem?.("名家讲堂")} title="名家讲堂" allLabel="全部视频" cover="/assets/xiong/lecture-cover.jpg" label="小鼻子大健康：日常护鼻注意哪些" source="CCTV4《健康中国》· 视频号 · 2026年6月7日" isVideo />
+        <XiongLinkCard onOpen={() => onTheoryItem?.("学术动态")} title="学术动态" allLabel="全部动态" cover="/assets/xiong/hangzhou-cover.jpg" label="熊大经全国名中医传承工作站落户杭州市中医院，同步举办“熊大经中医鼻科理论传承与创新学习班”" source="新华财经 · 2025年11月3日" />
+      </>}
+
       {unified && <>
-        {tangBio ? <TangDoctorCard bio={tangBio} onTopic={topic => onAsk(`我想了解${topic}`)} onAll={() => onExpert?.()} /> : <section className="tang-home-intro" aria-label="医生介绍">{custom?.introPhoto && <img src={custom!.introPhoto} alt={`${doctor.name}医生`} />}<h2>{doctor.name}医生介绍</h2><p>{doctor.title}</p><h3>专业擅长</h3><p>{doctor.specialty}</p>{custom?.expertSections.map(section => <div key={section.title}><h3>{section.title}</h3><p>{section.body}</p></div>)}<small>信息仅用于健康科普与就医准备，不替代医生诊断。</small></section>}
-        {Boolean(custom?.videos.length || custom?.videoPlaceholders?.length) && <section className="tang-home-videos" aria-label="科普视频"><h2>科普视频</h2>
-          {(custom?.videos || []).length ? custom!.videos.map(video => <DoctorVideoItem key={video.title} video={video} iconSize={34} linkSuffix=" · 打开视频" />) : <TangVideoPlaceholders titles={custom?.videoPlaceholders || []} />}
+        {tangBio ? <TangDoctorCard bio={tangBio} onTopic={topic => onAsk(`我想了解${topic}`)} onAll={() => onExpert?.()} /> : <section className="tang-home-intro" aria-label="医生介绍">
+          {!publishedProfileLayout && introPhoto && <img src={introPhoto} alt={`${doctor.name}医生`} style={introPhotoStyle} />}
+          <h2>{doctor.name}医生介绍</h2>
+          {doctor.title && <p>{doctor.title}</p>}
+          <h3>专业擅长</h3><p>{doctor.specialty}</p>
+          {custom?.expertSections.map(section => <div key={section.title}><h3>{section.title}</h3><p>{section.body}</p></div>)}
+          <small>信息仅用于健康科普与就医准备，不替代医生诊断。</small>
+        </section>}
+        {Boolean(doctorCustoms[doctor.slug]?.videos.length || doctorCustoms[doctor.slug]?.videoPlaceholders?.length) && <section className="tang-home-videos" aria-label="科普视频"><h2>科普视频</h2>
+          {(doctorCustoms[doctor.slug]?.videos || []).length ? doctorCustoms[doctor.slug].videos.map(video => <DoctorVideoItem key={video.title} video={video} iconSize={34} linkSuffix=" · 打开视频" />) : <TangVideoPlaceholders titles={doctorCustoms[doctor.slug]?.videoPlaceholders || []} />}
         </section>}
         {doctor.articles.length > 0 && <section className="tang-home-science" aria-label="健康科普"><h2>科普文章</h2>
           {doctor.articles.slice(0, 3).map(article => <button key={article.id} type="button" onClick={() => onAsk(article.title)}><b>{article.title}</b><small>{article.summary}</small></button>)}
@@ -722,9 +961,9 @@ function HomePanel({
         </div>
       </motion.section>}
 
-      {!doctor.builder && (resolveDoctorConfig(doctor)?.home.resourcesCollapsed ? <details className="journey-tang-disclosure journey-tang-resources"><summary>近期关注 <CaretRightIcon size={18} /></summary>{homeResources}</details> : homeResources)}
+      {!doctor.builder && (unified ? <details className="journey-tang-disclosure journey-tang-resources"><summary>近期关注 <CaretRightIcon size={18} /></summary>{homeResources}</details> : homeResources)}
 
-      {resolveDoctorConfig(doctor)?.home.showExpertNote === false ? null : <section className="journey-expert-note">
+      {unified || isXiong ? null : <section className="journey-expert-note">
         <span>{doctor.name.slice(0, 1)}</span>
         <div><b>{doctor.name}{doctorExperiences[doctor.slug] ? "医生智能体" : "智能体"}</b><p>{doctor.intro}</p></div>
         <button onClick={() => onAsk()}>立即提问</button>
@@ -797,6 +1036,9 @@ function AskPanel({
   initialShareHealthRecords,
   initialAutoSend,
   onConsumeInitialQuestion,
+  onBack,
+  backLabel,
+  focusInput,
 }: {
   doctor: PublicDoctorProfile;
   experience: DoctorExperience;
@@ -804,25 +1046,31 @@ function AskPanel({
   initialShareHealthRecords: boolean;
   initialAutoSend: boolean;
   onConsumeInitialQuestion: () => void;
+  onBack?: () => void;
+  backLabel?: string;
+  focusInput?: boolean;
 }) {
-  const custom = getDoctorCustom(doctor);
   const preview = useDoctorPreview();
   const templatePreview = useDoctorTemplatePreview();
+  const unifiedLayout = usesUnifiedPageLayout(doctor);
   const greeting = useMemo<DoctorChatMessage>(() => ({
     id: `greeting-${doctor.slug}`,
     role: "assistant",
-    text: (resolveDoctorConfig(doctor)?.chat.showAiLabel ? resolveDoctorConfig(doctor)!.chat.aiLabel + "\n" : "") + (doctor.welcomeMessage || resolveDoctorConfig(doctor)?.chat.welcomeMessage
-      || `您好，这里是${doctor.name}的健康问答。我可以围绕${doctor.specialty || "日常健康知识"}提供健康科普和就医准备建议。我的回复不能替代医生面诊、诊断或处方。`),
+    text: doctor.slug === "xiong-dajing" ? xiongWelcome : (unifiedLayout ? "内容由大模型生成，不是医生本人回复。\n" : "") + ((unifiedLayout
+      ? doctor.welcomeMessage?.trimEnd().replace(/，回答由 AI 生成，仅供科普参考。$/, "。")
+      : doctor.welcomeMessage) || (doctor.slug === "tang-jinsong"
+      ? "你好，我先听你说。可以聊睡眠、情绪和日常状态；我会尽量用短话讲清楚，再给你一两个能做的建议。这里仅做科普，不能替代面诊。"
+      : `您好，这里是${doctor.name}的健康问答。我可以围绕${doctor.specialty || "日常健康知识"}提供健康科普和就医准备建议。我的回复不能替代医生面诊、诊断或处方。`)),
     createdAt: new Date().toISOString(),
-  }), [doctor]);
+  }), [doctor.name, doctor.slug, doctor.specialty, doctor.welcomeMessage, unifiedLayout]);
   const [privacy, setPrivacy] = useUiPrivacy(doctor.slug);
   const [voiceHintDismissed, setVoiceHintDismissed] = useDoctorLocalState<boolean>(doctor.slug, "voice-input-hint-dismissed", false);
   const voicePlaybackEnabled = useRef(privacy.voicePlayback);
-  voicePlaybackEnabled.current = privacy.voicePlayback && (doctor.builder ? voiceEnabled(doctor) && doctor.builder.voice.autoPlay : doctorModule(doctor, "voice")?.autoPlay !== "off");
+  voicePlaybackEnabled.current = privacy.voicePlayback && (doctor.builder ? voiceEnabled(doctor) && doctor.builder.voice.autoPlay : true);
   const [messages, setMessages] = useDoctorLocalState<DoctorChatMessage[]>(doctor.slug, "chat-messages", [greeting], privacy.saveChat);
   const [favorites, setFavorites] = useDoctorLocalState<DoctorFavorite[]>(doctor.slug, "favorites", []);
   const [healthRecords] = useDoctorLocalState<DoctorHealthRecord[]>(doctor.slug, "health-records", []);
-  const healthContext = useMemo(() => buildHealthContextPayload(healthRecords, new Date(), doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor)) : undefined), [healthRecords, doctor]);
+  const healthContext = useMemo(() => buildHealthContextPayload(healthRecords, new Date(), doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor.slug)) : undefined), [healthRecords, doctor]);
   const canShareHealthRecords = healthContextEnabled(doctor) && healthContext.records.length > 0;
 
   useEffect(() => setMessages(stripStoredCitationDetails), [setMessages]);
@@ -920,6 +1168,12 @@ function AskPanel({
       setMessages((current) => current.map((message) => message.id === greeting.id ? { ...message, text: greeting.text } : message));
     }
   }, [greeting, messages, setMessages]);
+
+  useEffect(() => {
+    if (!focusInput) return;
+    const frame = window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".journey-chat-input input")?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusInput]);
 
   const pendingAutoSend = useRef("");
   useEffect(() => {
@@ -1203,7 +1457,7 @@ function AskPanel({
     if (templatePreview) return undefined;
     if (!question || requestController.current || (captureOwnerRef.current && !voiceInput)) return undefined;
     scrollFollow.current.send();
-    const shouldSpeak = (voiceInput || hasVoiceConversation && (doctor.builder || doctorModule(doctor, "voice")?.autoPlay === "text-and-voice")) && voicePlaybackEnabled.current;
+    const shouldSpeak = (hasVoiceConversation || voiceInput) && voicePlaybackEnabled.current;
     const userMessage: DoctorChatMessage = { id: createLocalId("chat-user"), role: "user", text: question, createdAt: new Date().toISOString(), ...(voiceInput ? { inputMode: "voice" as const, voiceDurationSeconds } : {}) };
     const assistantMessageId = createLocalId("chat-assistant");
     setMessages((current) => (retryMessageId
@@ -1285,7 +1539,7 @@ function AskPanel({
       appendBody(disclaimerFilter.push(delta));
     };
     try {
-      let response = await fetch(preview ? `/api/admin/agents/${encodeURIComponent(doctor.slug)}/chat` : "/api/chat/stream", {
+      const response = await fetch(preview ? `/api/admin/agents/${encodeURIComponent(doctor.slug)}/chat/stream` : "/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: requestBody,
@@ -1293,37 +1547,22 @@ function AskPanel({
       });
 
       let completed = false;
-      if (preview || response.status === 404 || response.status === 405) {
-        if (!preview) response = await fetch("/api/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: requestBody,
-          signal: controller.signal,
-        });
-        const data = await response.json() as { reply?: string; error?: string } & ChatRetrievalMetadata;
-        if (!response.ok || !data.reply) throw new Error(data.error || "智能问答服务暂时不可用，请稍后再试。");
-        retrieval = parseChatRetrieval(data);
-        updateSafety(data);
-        appendDelta(data.reply);
-        completed = true;
-      } else {
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({})) as { error?: string };
-          throw new Error(data.error || "智能问答服务暂时不可用，请稍后再试。");
-        }
-        for await (const event of readChatStream(response)) {
-          if (!isCurrentRun()) throw new DOMException("Aborted", "AbortError");
-          if (event.type === "meta" || event.type === "done" || event.type === "result") updateSafety(event);
-          if (event.type === "delta") appendDelta(event.text);
-          else if (event.type === "error") throw new Error(event.error);
-          else if (event.type === "result") {
-            retrieval = { ...retrieval, ...parseChatRetrieval(event) };
-            const resultText = typeof event.reply === "string" ? event.reply : typeof event.text === "string" ? event.text : "";
-            if (!receivedReplyText && resultText) appendDelta(resultText);
-          } else if (event.type === "done") {
-            retrieval = { ...retrieval, ...parseChatRetrieval(event) };
-            completed = true;
-          }
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error || "智能问答服务暂时不可用，请稍后再试。");
+      }
+      for await (const event of readChatStream(response)) {
+        if (!isCurrentRun()) throw new DOMException("Aborted", "AbortError");
+        if (event.type === "meta" || event.type === "done" || event.type === "result") updateSafety(event);
+        if (event.type === "delta") appendDelta(event.text);
+        else if (event.type === "error") throw new Error(event.error);
+        else if (event.type === "result") {
+          retrieval = { ...retrieval, ...parseChatRetrieval(event) };
+          const resultText = typeof event.reply === "string" ? event.reply : typeof event.text === "string" ? event.text : "";
+          if (!receivedReplyText && resultText) appendDelta(resultText);
+        } else if (event.type === "done") {
+          retrieval = { ...retrieval, ...parseChatRetrieval(event) };
+          completed = true;
         }
       }
 
@@ -1363,8 +1602,8 @@ function AskPanel({
       if (shouldSpeak) {
         stopPlayback();
       }
-      if (resolveDoctorConfig(doctor)?.chat.demoReplyWhenModelMissing && error instanceof Error && error.message.includes("尚未配置")) {
-        const demoText = resolveDoctorConfig(doctor)?.chat.demoReplyStyle === "mental" ? demoReply(question) : chenDemoReply(question);
+      if ((usesUnifiedTemplate(doctor) || doctor.slug === "xiong-dajing") && error instanceof Error && error.message.includes("尚未配置")) {
+        const demoText = doctor.slug === "xiong-dajing" ? xiongDemoReply(question) : usesTangRecords(doctor) ? demoReply(question) : chenDemoReply(question);
         setMessages((current) => [...current, { id: assistantMessageId, role: "assistant" as const, text: demoText, createdAt: new Date().toISOString() }].slice(-100));
         return demoText;
       }
@@ -1613,15 +1852,16 @@ function AskPanel({
 
   return (
     <div className={`journey-chat ${hasVoiceConversation ? "tang-chat" : ""}`}>
+      {onBack && <button type="button" className="xiong-ask-back" onClick={onBack}><ArrowLeftIcon size={16} /> 返回{backLabel}</button>}
       <header className="journey-inner-header">
         <DoctorPhoto doctor={doctor} className="journey-mini-avatar" />
-        <div className="journey-chat-identity">{resolveDoctorConfig(doctor)?.chat.showTagline !== false && <span>{experience.tagline}</span>}<h1>{resolveDoctorConfig(doctor)?.chat.title ?? doctor.name}</h1><p><i /> 健康科普智能助手</p></div>
+        <div className="journey-chat-identity">{!unifiedLayout && doctor.slug !== "xiong-dajing" && <span>{experience.tagline}</span>}<h1>{unifiedLayout ? "健康问答" : doctor.slug === "xiong-dajing" ? "熊大经名中医传承智能体" : doctor.name}</h1><p><i /> {doctor.slug === "xiong-dajing" ? xiongReviewNote : "健康科普智能助手"}</p></div>
         <div className="journey-chat-tools">
           {hasVoiceConversation && <button className="journey-voice-entry" onClick={() => { setPrivacy((current) => ({ ...current, voicePlayback: !current.voicePlayback })); if (privacy.voicePlayback) stopSpeaking(); else { void ensureSpeechAudioContext().catch(() => undefined); setVoiceError(""); } }} aria-label="语音回复自动播报" aria-pressed={privacy.voicePlayback} title="控制后续回复的自动播报，已有回复可点击喇叭朗读"><SpeakerHighIcon size={16} /> 自动播报{privacy.voicePlayback ? "开" : "关"}</button>}
           <button className="journey-clear-chat" onClick={clearChat} aria-label="清空对话" disabled={messages.length <= 1 && !busy && !voiceCapturing}><TrashIcon size={17} /></button>
         </div>
       </header>
-      <div className="journey-safety"><ShieldCheckIcon size={15} weight="duotone" /> 健康科普仅供参考，急症请立即拨打 120</div>
+      <div className="journey-safety"><ShieldCheckIcon size={15} weight="duotone" /> {doctor.slug === "xiong-dajing" ? "演示内容仅供讨论，急症请立即拨打 120" : "健康科普仅供参考，急症请立即拨打 120"}</div>
       <div className="journey-messages" ref={messageScroll} tabIndex={0} aria-label="聊天记录"
         onWheel={(event) => { if (event.deltaY) scrollFollow.current.gesture(event.deltaY < 0 ? "up" : "down"); }}
         onTouchStart={(event) => { touchY.current = event.touches[0]?.clientY; }}
@@ -1644,36 +1884,54 @@ function AskPanel({
         if (event.target instanceof Element && event.target.closest("summary")) scrollFollow.current.pause();
       }}>
         <div className="journey-message-list" ref={messageContent}>
-        {usesTangRecords(doctor) && hasVoiceConversation && <TangChatGuidance doctorSlug={doctor.slug} disabled={interactionLocked} onSend={async (text) => Boolean(await send(text))} />}
+        {usesTangRecords(doctor) && hasVoiceConversation && <TangChatGuidance disabled={interactionLocked} onSend={async (text) => Boolean(await send(text))} />}
         <details className="journey-quick-questions"><summary>推荐问题</summary><div className="journey-suggestions">
-          {(resolveDoctorConfig(doctor)?.chat.quickQuestions ?? doctor.quickQuestions).slice(0, usesTangRecords(doctor) ? 3 : 5).map((question) => <button key={question} onClick={() => send(question)} disabled={interactionLocked}>{question}</button>)}
+          {doctor.quickQuestions.slice(0, doctor.slug === "xiong-dajing" ? doctor.quickQuestions.length : usesTangRecords(doctor) ? 3 : 5).map((question) => <button key={question} onClick={() => send(question)} disabled={interactionLocked}>{question}</button>)}
         </div></details>
-        {messages.map((message) => (
+        {messages.map((message, index) => {
+          const isAssistantMessage = message.role === "assistant" && !message.error;
+          const isReply = isAssistantMessage && message.id !== greeting.id;
+          const question = isReply ? messages.slice(0, index).reverse().find((item) => item.role === "user")?.text : undefined;
+          const showFeedback = isReply && !(doctor.slug === "xiong-dajing" && message.crisis);
+          const demo = isAssistantMessage && message.text.startsWith(DEMO_PREFIX);
+          const inlineCopy = unifiedLayout && showFeedback && Boolean(question) && !preview && !message.crisis && !demo;
+          return (
           <motion.div className={`journey-bubble-row ${message.role} ${message.error ? "is-error" : ""}`} key={message.id} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }}>
             {message.role === "assistant" ? <DoctorPhoto doctor={doctor} className="journey-bubble-avatar is-doctor" /> : <span className="journey-bubble-avatar"><UserCircleIcon size={18} /></span>}
             <div className="journey-bubble-content">
-              {message.role === "assistant" && !message.error && <CrisisHelpCard safety={message} reply={message.text} />}
+              {message.role === "assistant" && !message.error && <CrisisHelpCard safety={message} reply={message.text} doctorSlug={doctor.slug} />}
               {!(message.role === "assistant" && !message.error && message.crisis && message.crisisCategory === "uncertain") && <div className="journey-message-text">{message.role === "user" && message.inputMode === "voice" ? <><span className="tang-voice-message"><WaveSineIcon size={22} /> 语音消息{message.voiceDurationSeconds ? (" · " + message.voiceDurationSeconds + " 秒") : ""}</span><details><summary>查看识别内容</summary>{formatMedicalText(message.text)}</details></> : formatMedicalText(chatMessageBody(message))}</div>}
-              {message.role === "assistant" && !message.error && !message.crisis && <MessageCitations tang={resolveDoctorConfig(doctor)?.chat.citations.style === "tang"} hideEmpty={resolveDoctorConfig(doctor)?.chat.citations.hideWhenEmpty} enabled={doctor.citationsEnabled !== false && resolveDoctorConfig(doctor)?.chat.citations.enabled !== false} message={message} showDisclaimer={message.id !== greeting.id} />}
-              {message.role === "assistant" && !message.error && message.id !== greeting.id && <AnswerFeedback doctorSlug={doctor.slug} messageId={message.id} answer={message.text} question={messages.slice(0,messages.indexOf(message)).reverse().find(item=>item.role==="user")?.text||""}/> }
-              {message.role === "assistant" && !message.error && !message.crisis && !message.crisisCategory && message.id !== greeting.id && <div className="tang-reply-videos">{matchDoctorVideos(messages.slice(0, messages.indexOf(message)).reverse().find(item => item.role === "user")?.text, custom?.videos).map((video: { title: string; url: string; platform: string }) => <a key={video.url} href={video.url} target="_blank" rel="noopener noreferrer">{doctor.name}医生的科普视频：{video.title}<small>{video.platform}</small></a>)}</div>}
-              {resolveDoctorConfig(doctor)?.chat.replyFooter && message.role === "assistant" && !message.error && <div className="tang-reply-footer"><span>{message.crisis ? "安全提示，不是医生本人回复" : message.text.startsWith(DEMO_PREFIX) ? "演示内容，未接模型，仅供演示" : "内容由大模型生成，仅供健康科普参考"}</span><button onClick={() => copyMessage(message)}>{copiedId === message.id ? "已复制" : "复制"}</button></div>}
+              {message.role === "assistant" && !message.error && !message.crisis && <MessageCitations research={doctor.slug === "xiong-dajing"} tang={doctor.slug === "tang-jinsong"} hideEmpty={unifiedLayout} enabled={doctor.citationsEnabled !== false} message={message} showDisclaimer={message.id !== greeting.id} />}
+              {isAssistantMessage && (
+                <div className={inlineCopy ? "journey-reply-tools has-inline-copy" : "journey-reply-tools"}>
+                  {showFeedback && <AnswerFeedback doctorSlug={doctor.slug} messageId={message.id} answer={message.text} question={question || ""} />}
+                  {isReply && !message.crisis && !message.crisisCategory && <div className="tang-reply-videos">{matchDoctorVideos(question, doctorCustoms[doctor.slug]?.videos).map((video: { title: string; url: string; platform: string }) => <a key={video.url} href={video.url} target="_blank" rel="noopener noreferrer">{doctor.name}医生的科普视频：{video.title}<small>{video.platform}</small></a>)}</div>}
+                  {unifiedLayout && (
+                    <div className="tang-reply-footer">
+                      {message.crisis ? <span>安全提示，不是医生本人回复</span> :
+                        demo && <span>演示内容，未接模型，仅供演示</span>}
+                      <button type="button" style={{ marginInlineStart: "auto" }} onClick={() => copyMessage(message)}>{copiedId === message.id ? "已复制" : "复制"}</button>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="journey-message-actions">
-                {message.role === "assistant" && !message.error && !templatePreview && (!doctor.builder || voiceEnabled(doctor)) && <button onClick={() => void readMessage(message)} aria-label={playingMessageId === message.id ? "停止朗读" : "朗读回复"} disabled={interactionLocked}>{playingMessageId === message.id ? <StopIcon size={14} /> : <SpeakerHighIcon size={14} />}</button>}
-                {message.role === "assistant" && !message.error && <button className={favorites.some((item) => item.id === message.id) ? "is-active" : ""} onClick={() => toggleFavorite(message)} aria-label="收藏回复"><BookmarkSimpleIcon size={14} weight={favorites.some((item) => item.id === message.id) ? "fill" : "regular"} /></button>}
-                {(!resolveDoctorConfig(doctor)?.chat.replyFooter || message.role !== "assistant" || message.error) && <button onClick={() => copyMessage(message)} aria-label="复制内容"><CopyIcon size={14} />{copiedId === message.id && <span>已复制</span>}</button>}
+                {message.role === "assistant" && !message.error && !templatePreview && !(doctor.slug === "xiong-dajing" && message.crisis) && (!doctor.builder || voiceEnabled(doctor)) && <button onClick={() => void readMessage(message)} aria-label={playingMessageId === message.id ? "停止朗读" : "朗读回复"} disabled={interactionLocked}>{playingMessageId === message.id ? <StopIcon size={14} /> : <SpeakerHighIcon size={14} />}</button>}
+                {message.role === "assistant" && !message.error && !(doctor.slug === "xiong-dajing" && message.crisis) && <button className={favorites.some((item) => item.id === message.id) ? "is-active" : ""} onClick={() => toggleFavorite(message)} aria-label="收藏回复"><BookmarkSimpleIcon size={14} weight={favorites.some((item) => item.id === message.id) ? "fill" : "regular"} /></button>}
+                {(!unifiedLayout || message.role !== "assistant" || message.error) && <button onClick={() => copyMessage(message)} aria-label="复制内容"><CopyIcon size={14} />{copiedId === message.id && <span>已复制</span>}</button>}
                 {message.error && message.retryText && <button className="retry" disabled={interactionLocked} onClick={() => void send(message.retryText, message.inputMode === "voice", message.id)}><ArrowClockwiseIcon size={14} />重试</button>}
               </div>
-              {resolveDoctorConfig(doctor)?.chat.replyFooter && message.role === "assistant" && !message.error && (message.crisis
+              {unifiedLayout && message.role === "assistant" && !message.error && (message.crisis
                 ? <div className="tang-reply-human">紧急情况请直接拨打 120 或前往急诊，不要等待线上回复。</div>
                 : <div className="tang-reply-follow">{doctor.quickQuestions.slice(0, 3).map(question => <button key={question} disabled={interactionLocked} onClick={() => void send(question)}>{question}</button>)}</div>)}
             </div>
           </motion.div>
-        ))}
+          );
+        })}
         {streamingReply && (
           <div className="journey-bubble-row assistant is-streaming" role="status" aria-live="polite" aria-label="正在流式生成回复">
             <DoctorPhoto doctor={doctor} className="journey-bubble-avatar is-doctor" />
-            <div className="journey-bubble-content"><CrisisHelpCard safety={streamingSafety} reply={streamingReply} />{!(streamingSafety.crisis && streamingSafety.crisisCategory === "uncertain") && <div className="journey-message-text">{formatMedicalText(streamingReply)}<span className="journey-streaming-cursor" aria-hidden="true" /></div>}</div>
+            <div className="journey-bubble-content"><CrisisHelpCard safety={streamingSafety} reply={streamingReply} doctorSlug={doctor.slug} />{!(streamingSafety.crisis && streamingSafety.crisisCategory === "uncertain") && <div className="journey-message-text">{formatMedicalText(streamingReply)}<span className="journey-streaming-cursor" aria-hidden="true" /></div>}</div>
           </div>
         )}
         {busy && !streamingReply && <div className="journey-bubble-row assistant" role="status" aria-live="polite" aria-label="正在生成回复"><DoctorPhoto doctor={doctor} className="journey-bubble-avatar is-doctor" /><p className="journey-typing"><i /><i /><i /></p></div>}
@@ -1695,13 +1953,13 @@ function AskPanel({
         {healthContextNotice && <div className="journey-context-notice" role="status">{healthContextNotice}</div>}
         {hasVoiceConversation ? <button className="voice" type="button" onClick={() => { if (voiceMode) { if (voiceCapturing) cancelVoice(); setVoiceMode(false); } else { setVoiceMode(true); void startVoice(); } }} aria-label={voiceMode ? "切换键盘输入" : "开始语音对话"} title={voiceMode ? "切换键盘，可边听边写" : "点击开始录音，说完点发送"} disabled={busy && !voiceMode}>
           {voiceMode ? <KeyboardIcon size={23} /> : <MicrophoneIcon size={23} weight="fill" />}
-        </button> : <button type="button" aria-label="暂不支持报告上传，请使用文字描述" disabled><ImageSquareIcon size={21} /></button>}
+        </button> : doctor.slug !== "xiong-dajing" && <button type="button" aria-label="暂不支持报告上传，请使用文字描述" disabled><ImageSquareIcon size={21} /></button>}
         {healthContextEnabled(doctor) && !voiceMode && <button className={("context " + (shareHealthRecords ? "is-active " : "") + (!canShareHealthRecords ? "is-unavailable" : ""))} type="button" aria-label={shareHealthRecords ? "本次已参考健康记录" : "本次参考健康记录"} aria-pressed={shareHealthRecords} aria-disabled={!canShareHealthRecords} disabled={interactionLocked} onClick={toggleHealthContext}><ChartLineUpIcon size={20} />{canShareHealthRecords && <span aria-hidden="true">{healthContext.records.length}</span>}</button>}
         {hasVoiceConversation && voiceMode ? <button className={("tang-speak-button is-" + voiceStatus)} type="button" onClick={() => voiceStatus === "recording" ? void finishVoice() : void startVoice()} disabled={busy || voiceStatus === "starting" || voiceStatus === "transcribing"}>
           {voiceStatus === "recording" ? <PaperPlaneTiltIcon size={20} weight="fill" /> : <MicrophoneIcon size={20} />}
           {voiceStatus === "recording" ? "说完了，发送" : voiceStatus === "starting" ? "正在开启麦克风…" : voiceStatus === "transcribing" || busy ? "请稍候…" : "点击说话"}
         </button> : <>
-          <input value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && void send()} placeholder={usesTangRecords(doctor) && hasVoiceConversation ? "聊聊最近的睡眠、情绪或困扰…" : "描述你的健康问题…"} aria-label="对话内容" maxLength={2000} disabled={hasVoiceConversation ? voiceCapturing : interactionLocked} />
+          <input value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && void send()} placeholder={doctor.slug === "xiong-dajing" ? "请输入想了解的学术问题" : usesTangRecords(doctor) && hasVoiceConversation ? "聊聊最近的睡眠、情绪或困扰…" : "描述你的健康问题…"} aria-label="对话内容" maxLength={2000} disabled={hasVoiceConversation ? voiceCapturing : interactionLocked} />
           <button className="send" onClick={() => void send()} aria-label="发送" disabled={templatePreview || interactionLocked || !input.trim()}><PaperPlaneTiltIcon size={18} weight="fill" /></button>
         </>}
       </div>
@@ -1837,7 +2095,7 @@ function TangHomeRecordSheet({
             <span><CheckCircleIcon size={42} weight="duotone" /></span>
             <h2>今日记录已保存</h2>
             <p>{savedMetricCount ? `已记录 ${savedMetricCount} 项实际数据，并同步到管理页统计。` : "备注已保存，并同步到管理页历史记录。"}</p>
-            {doctorModule(doctor, "diaryAdvice")?.enabled && <TangDiaryAdvice records={records} onPrepare={onPrepare ? () => { onClose(); onPrepare(); } : undefined} />}
+            {doctor.slug === "tang-jinsong" && <TangDiaryAdvice records={records} onPrepare={onPrepare ? () => { onClose(); onPrepare(); } : undefined} />}
             <button className="journey-primary-button" onClick={() => { onClose(); onAsk("请结合我今天记录的睡眠和状态，告诉我最值得先调整的一点。", true); }}><ChatCircleDotsIcon size={18} weight="fill" /> 带着记录去问智能体</button>
             <button className="journey-secondary-button" onClick={onClose}>返回首页</button>
           </div>
@@ -1867,7 +2125,7 @@ function TangManagePanel({ doctor, onAsk, onPrepare }: { doctor: DoctorProfile; 
   const trend = useMemo(() => buildHealthTrend(records, trendDays), [records, trendDays]);
   const stats = useMemo(() => calculateHealthStats(records, trendDays), [records, trendDays]);
   const recordedDays = useMemo(() => recentRecordDayCount(records, trendDays), [records, trendDays]);
-  const sortedRecords = useMemo(() => sortHealthRecords(records, new Date(), 370, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor)) : undefined), [records, doctor]);
+  const sortedRecords = useMemo(() => sortHealthRecords(records, new Date(), 370, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor.slug)) : undefined), [records, doctor]);
   const recentHealthContext = useMemo(() => buildHealthContextPayload(sortedRecords), [sortedRecords]);
   const selectedTrend = trendMetricOptions.find((item) => item.key === trendMetric) ?? trendMetricOptions[0];
   const structuredRecords = sortedRecords.filter((record) => record.metrics && Object.values(record.metrics).some((value) => value !== undefined));
@@ -2034,7 +2292,7 @@ function TangManagePanel({ doctor, onAsk, onPrepare }: { doctor: DoctorProfile; 
         <label className="journey-record-note"><span>补充备注（可选）</span><textarea value={draft.note} maxLength={300} onChange={(event) => updateDraft("note", event.target.value)} placeholder="例如：昨晚加班后入睡困难，今天下午精力较差" /><small>{draft.note.length} / 300</small></label>
         {formError && <p className="journey-form-error" role="alert">{formError}</p>}
         {savedAt && <p className="journey-save-success" role="status" aria-live="polite"><CheckCircleIcon size={17} weight="fill" /> {persistence.status === "ready" ? `已于 ${savedAt} 保存到${persistence.storage === "cloud" ? "账户" : "本机"}` : `已于 ${savedAt} 更新，等待保存完成`}</p>}
-        {doctorModule(doctor, "diaryAdvice")?.enabled && savedAt && persistence.status === "ready" && <TangDiaryAdvice records={records} onPrepare={onPrepare} />}
+        {doctor.slug === "tang-jinsong" && savedAt && persistence.status === "ready" && <TangDiaryAdvice records={records} onPrepare={onPrepare} />}
         <div className="journey-manage-actions">
           <button className="journey-primary-button" onClick={saveRecord}><FloppyDiskIcon size={18} /> {editingId ? "更新这条记录" : "保存健康记录"}</button>
           <button className="journey-secondary-button" onClick={() => setHistoryOpen(true)}><ClockCounterClockwiseIcon size={17} /> 查看历史记录（{records.length}）</button>
@@ -2078,7 +2336,7 @@ function TangManagePanel({ doctor, onAsk, onPrepare }: { doctor: DoctorProfile; 
 
       <AnimatePresence>
         {historyOpen && <FeatureSheet title="健康记录" eyebrow="PRIVATE HEALTH LOG" onClose={() => setHistoryOpen(false)}>
-          {sortedRecords.length ? <><div className="journey-record-list journey-structured-records">{sortedRecords.map((record) => <article key={record.id}><span>{healthRecordDateKey(record)} · {new Date(record.updatedAt || record.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} · {record.source === "home" ? "首页状态记录" : "管理记录"}</span><b>{formatHealthMetricsSummary(record, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor)) : undefined) || record.completedTitles.join("、") || "自我记录"}</b>{record.note && <p>{record.note}</p>}{record.completedTitles.length > 0 && <small>已记录：{record.completedTitles.join("、")}</small>}<div className="journey-list-actions"><button onClick={() => editRecord(record)}><NotePencilIcon size={15} />编辑</button><button onClick={askWithRecords}><ChatCircleDotsIcon size={15} />{resolveDoctorConfig(doctor)!.records.askWithRecords!.label}</button><button className="danger" onClick={() => deleteRecord(record.id)} aria-label={`删除 ${healthRecordDateKey(record)} 的健康记录`}><TrashIcon size={15} />删除</button></div></article>)}</div><button className="journey-danger-button" onClick={clearRecords}><TrashIcon size={16} /> 清空全部健康记录</button></> : <div className="journey-empty-state"><ClipboardTextIcon size={34} weight="duotone" /><b>暂无健康记录</b><p>关闭本页后填写第一条睡眠或情绪记录。</p></div>}
+          {sortedRecords.length ? <><div className="journey-record-list journey-structured-records">{sortedRecords.map((record) => <article key={record.id}><span>{healthRecordDateKey(record)} · {new Date(record.updatedAt || record.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} · {record.source === "home" ? "首页状态记录" : "管理记录"}</span><b>{formatHealthMetricsSummary(record, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor.slug)) : undefined) || record.completedTitles.join("、") || "自我记录"}</b>{record.note && <p>{record.note}</p>}{record.completedTitles.length > 0 && <small>已记录：{record.completedTitles.join("、")}</small>}<div className="journey-list-actions"><button onClick={() => editRecord(record)}><NotePencilIcon size={15} />编辑</button><button onClick={askWithRecords}><ChatCircleDotsIcon size={15} />带近期记录咨询</button><button className="danger" onClick={() => deleteRecord(record.id)} aria-label={`删除 ${healthRecordDateKey(record)} 的健康记录`}><TrashIcon size={15} />删除</button></div></article>)}</div><button className="journey-danger-button" onClick={clearRecords}><TrashIcon size={16} /> 清空全部健康记录</button></> : <div className="journey-empty-state"><ClipboardTextIcon size={34} weight="duotone" /><b>暂无健康记录</b><p>关闭本页后填写第一条睡眠或情绪记录。</p></div>}
           <p className="journey-sheet-disclaimer"><ShieldCheckIcon size={14} /> 游客记录保存在本机，微信登录后保存到账户；仅在你主动选择时向智能体发送摘要。</p>
         </FeatureSheet>}
       </AnimatePresence>
@@ -2126,13 +2384,12 @@ function TangPreparation({ doctor, onAsk, onManage, onDirtyChange }: { doctor: P
   const plan = normalizeServicePlans(stored).plans.find(item => item.service === service);
   const [records] = useDoctorLocalState<DoctorHealthRecord[]>(doctor.slug, "health-records", []);
   return <>
-    {doctorModule(doctor, "visitSummary")?.enabled ? <TangVisitSummary doctorSlug={doctor.slug} days={doctorModule(doctor, "visitSummary")?.days} records={records} questions={plan?.note || ""} /> : usesUnifiedTemplate(doctor) && <SpecialtyVisitSummary records={records} questions={plan?.note || ""} fields={getSpecialtyRecordConfig(doctor).fields} />}
+    {usesTangRecords(doctor) ? <TangVisitSummary records={records} questions={plan?.note || ""} /> : usesUnifiedPageLayout(doctor) && <SpecialtyVisitSummary records={records} questions={plan?.note || ""} fields={getSpecialtyRecordConfig(doctor.slug).fields} />}
     <ServicePlanWorksheet doctor={doctor} service={service} planId={plan?.id || service} stored={stored} setStored={setStored} persistence={persistence} onDirtyChange={onDirtyChange} onManage={onManage} onAsk={onAsk} />
   </>;
 }
 
 function ServicesPanel({ doctor, experience, onAsk, onManage, compact = false, onTangAction }: { doctor: PublicDoctorDetail; experience: DoctorExperience; onAsk: AskNavigator; onManage: () => void; compact?: boolean; onTangAction?: (action: string) => void }) {
-  const custom = getDoctorCustom(doctor);
   const preview = useDoctorPreview();
   const serviceIcons: Icon[] = [StethoscopeIcon, FileTextIcon, HeartIcon, CalendarCheckIcon];
   const [selected, setSelected] = useState<{ id: string; service: string } | null>(null);
@@ -2141,12 +2398,14 @@ function ServicesPanel({ doctor, experience, onAsk, onManage, compact = false, o
   const plans = normalizeServicePlans(stored).plans;
   const canLeave = () => !selectedDirty || window.confirm("当前计划尚未保存，离开后未保存的修改会丢失。确定继续吗？");
   const closeService = () => { if (canLeave()) { setSelected(null); setSelectedDirty(false); } };
-  const customGrid = !compact && Boolean(onTangAction && custom);
+  const custom = getDoctorPageCustom(doctor);
+  const customGrid = !compact && custom && onTangAction;
   return (
     <div className={compact ? "journey-services-panel service-plans-compact" : "journey-simple-panel journey-services-panel"}>
-      <header><span className="journey-eyebrow">PROFESSIONAL SERVICES</span>{compact ? <h2>服务资料与计划</h2> : <h1>专业健康服务</h1>}<p>{customGrid && custom!.servicesIntro ? custom!.servicesIntro : "整理专科资料与问题，保存准备进度，再带摘要进入咨询。"}</p></header>
-      {customGrid && <TangFeatureGrid groups={enabledGroups(custom!)} onOpen={onTangAction!} />}
-      {!customGrid && <>
+      <header>{doctor.slug !== "xiong-dajing" && <span className="journey-eyebrow">PROFESSIONAL SERVICES</span>}{doctor.slug === "xiong-dajing" ? <h1>学说理论</h1> : compact ? <h2>服务资料与计划</h2> : <h1>专业健康服务</h1>}{doctor.slug !== "xiong-dajing" && <p>{(customGrid && custom.servicesIntro) || "整理专科资料与问题，保存准备进度，再带摘要进入咨询。"}</p>}</header>
+      {customGrid && doctor.slug === "xiong-dajing" && <XiongAskCard questions={doctor.quickQuestions.slice(0, 2)} onAsk={onAsk} />}
+      {customGrid && (doctor.slug === "xiong-dajing" ? <XiongDoctrine groups={enabledGroups(custom)} render={groups => <TangFeatureGrid itemIcons={xiongServiceIcons} splitLabel={xiongSplitLabel} groups={groups} onOpen={onTangAction} />} /> : <TangFeatureGrid groups={enabledGroups(custom)} onOpen={onTangAction} />)}
+      {(!customGrid || usesPublishedProfileLayout(doctor)) && <>
       {!compact && <button className="journey-primary-button" onClick={onManage}><ClipboardTextIcon size={18} /> 填写记录与查看统计</button>}
       <ConsumerServicesPanel doctorSlug={doctor.slug} preview={preview} />
       <ConsumerReportsPanel doctorSlug={doctor.slug} preview={preview} onUseText={text => onAsk(text)} />
@@ -2154,13 +2413,13 @@ function ServicesPanel({ doctor, experience, onAsk, onManage, compact = false, o
         {(doctor.builder ? doctor.builder.servicePlans.map(item => item.title) : doctor.services).map((service, index) => {
           const ServiceIcon = serviceIcons[index % serviceIcons.length];
           const plan = plans.find(item => item.service === service);
-          return <button key={service} onClick={() => setSelected({ id: plan?.id || doctor.builder?.servicePlans.find(item => item.title === service)?.id || service, service })}><span><ServiceIcon size={25} weight="duotone" /></span><b>{service}</b>{(plan || resolveDoctorConfig(doctor)?.services.showPlanStatus !== false) && <small>{plan ? `已保存 · 已整理${plan.completed.length}项` : "打开清单与记录"}</small>}<CaretRightIcon size={17} /></button>;
+          return <button key={service} onClick={() => setSelected({ id: plan?.id || doctor.builder?.servicePlans.find(item => item.title === service)?.id || service, service })}><span><ServiceIcon size={25} weight="duotone" /></span><b>{service}</b>{(plan || doctor.slug !== "tang-jinsong") && <small>{plan ? `已保存 · 已整理${plan.completed.length}项` : "打开清单与记录"}</small>}<CaretRightIcon size={17} /></button>;
         })}
       </div>
       {plans.filter(plan => !(doctor.builder ? doctor.builder.servicePlans.map(item => item.title) : doctor.services).includes(plan.service) || plans.find(item => item.service === plan.service)?.id !== plan.id).map(plan => <button className="journey-secondary-button" key={plan.id} onClick={() => setSelected({ id: plan.id, service: plan.service })}>查看已保存计划：{plan.service}</button>)}
       {!compact && componentEnabled(doctor, "content") && <PublishedContentSection content={doctor.content.filter((item) => item.type === "service")} title="已发布服务" onAsk={onAsk} />}
       </>}
-      {!compact && <section className="journey-boundary"><ShieldCheckIcon size={23} weight="duotone" /><div>{resolveDoctorConfig(doctor)?.services.showBoundaryTagline !== false && <b>{experience.tagline}</b>}<p>线上内容用于健康教育和就医准备，不提供诊断、处方或急救服务。{customGrid && usesUnifiedTemplate(doctor) && resolveDoctorConfig(doctor)?.safety.showHotlinesInBoundary && <><br />紧急情况请拨打 <a href="tel:120">120</a>，心理援助热线 <a href="tel:12356">12356</a>。</>}</p></div></section>}
+      {!compact && <section className="journey-boundary"><ShieldCheckIcon size={23} weight="duotone" /><div>{doctor.slug !== "tang-jinsong" && <b>{experience.tagline}</b>}<p>{doctor.slug === "xiong-dajing" ? "演示内容不替代诊疗，不提供诊断、处方或急救服务。" : "线上内容用于健康教育和就医准备，不提供诊断、处方或急救服务。"}{customGrid && usesUnifiedPageLayout(doctor) && <><br />紧急情况请拨打 <a href="tel:120">120</a>，心理援助热线 <a href="tel:12356">12356</a>。</>}</p></div></section>}
       <AnimatePresence>
         {selected && <FeatureSheet title={selected.service} eyebrow="PROFESSIONAL SERVICE" onClose={closeService}>
           <ServicePlanWorksheet key={selected.id} doctor={doctor} service={selected.service} planId={selected.id} stored={stored} setStored={setStored} persistence={servicePersistence} onDirtyChange={setSelectedDirty} onManage={() => { if (canLeave()) { setSelected(null); onManage(); } }} onAsk={question => { if (canLeave()) { setSelected(null); onAsk(question); } }} />
@@ -2185,10 +2444,10 @@ function MePanel({ doctor, experience, onAsk, onWellnessOpen, onManage }: { doct
   const [activePanel, setActivePanel] = useState<"profile" | "favorites" | "history" | "records" | "privacy" | "about" | null>(null);
   const [copiedFavoriteId, setCopiedFavoriteId] = useState("");
   const userQuestions = messages.filter((message) => message.role === "user").reverse();
-  const sortedHealthRecords = useMemo(() => normalizeHealthRecords(records, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor)) : undefined).sort((left, right) =>
+  const sortedHealthRecords = useMemo(() => normalizeHealthRecords(records, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor.slug)) : undefined).sort((left, right) =>
     healthRecordDateKey(right).localeCompare(healthRecordDateKey(left))
     || Date.parse(right.updatedAt || right.createdAt) - Date.parse(left.updatedAt || left.createdAt)), [records, doctor]);
-  const canShareRecentHealthRecords = healthContextEnabled(doctor) && buildHealthContextPayload(sortedHealthRecords, new Date(), doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor)) : undefined).records.length > 0;
+  const canShareRecentHealthRecords = healthContextEnabled(doctor) && buildHealthContextPayload(sortedHealthRecords, new Date(), doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor.slug)) : undefined).records.length > 0;
 
   useEffect(() => setMessages(stripStoredCitationDetails), [setMessages]);
 
@@ -2222,7 +2481,7 @@ function MePanel({ doctor, experience, onAsk, onWellnessOpen, onManage }: { doct
     if (!saveChat && messages.length > 0 && !window.confirm(account.user ? (usesTangRecords(doctor) ? "关闭后将清除账户中保存的对话与心理自评，其他设备也会同步此设置。确定继续吗？" : "关闭后将清除账户中保存的对话，其他设备也会同步此设置。确定继续吗？") : "关闭后将立即清除本机对话记录，确定继续吗？")) return;
     if (!saveChat) {
       setMessages([]);
-      if (usesTangRecords(doctor)) {
+      if (doctor.slug === "tang-jinsong") {
         if (account.user) consumerDataStore.set(doctor.slug, "chat-assessments-v1", null);
         try { window.localStorage.removeItem(doctorStorageKey(preview ? previewStorageSlug(doctor.slug) : doctor.slug, "chat-assessments-v1")); } catch { /* Storage may be unavailable. */ }
       }
@@ -2259,14 +2518,14 @@ function MePanel({ doctor, experience, onAsk, onWellnessOpen, onManage }: { doct
         <div><h2>{account.user && ["游客账户", "微信用户"].includes(profileName) ? "微信用户" : profileName}</h2><p>{account.user ? "微信账户 · 支持跨设备同步" : "游客体验 · 记录保存在本机"}</p></div>
         <button disabled={templatePreview} onClick={openProfile}><NotePencilIcon size={16} /> 编辑</button>
       </section>
-      {preview ? <p className="journey-preview-note">{templatePreview ? "模板只读预览：创建草稿后可使用账户、记录和交互功能。" : "草稿体验账户：记录仅保存在独立的本机预览空间，微信登录与云同步不可用。"}</p> : <ConsumerAccountCard doctorSlug={doctor.slug} doctorConfig={doctor.doctorConfig} />}
+      {preview ? <p className="journey-preview-note">{templatePreview ? "模板只读预览：创建草稿后可使用账户、记录和交互功能。" : "草稿体验账户：记录仅保存在独立的本机预览空间，微信登录与云同步不可用。"}</p> : <ConsumerAccountCard doctorSlug={doctor.slug} />}
       {usesWellness(doctor) && onWellnessOpen && <WellnessMeLinks onOpen={onWellnessOpen} />}
       <div className="journey-menu-list">
         {(["我的收藏", "浏览记录", "健康档案", "隐私与设置", `关于${doctor.name}智能体`] as const).map((item, index) => (
-          <button key={item} onClick={() => index === 2 && usesWellness(doctor) && onWellnessOpen ? onWellnessOpen('report') : setActivePanel((["favorites", "history", "records", "privacy", "about"] as const)[index])}><span>{index === 3 ? <LockKeyIcon size={19} /> : index === 4 ? <SparkleIcon size={19} /> : <FileTextIcon size={19} />}</span><b>{item}</b><em>{index === 0 ? favorites.length : index === 1 ? userQuestions.length : index === 2 && !usesWellness(doctor) ? records.length : ""}</em><CaretRightIcon size={17} /></button>
+          <button key={item} onClick={() => index === 2 && doctor.slug === "yu-wen" && onWellnessOpen ? onWellnessOpen('report') : setActivePanel((["favorites", "history", "records", "privacy", "about"] as const)[index])}><span>{index === 3 ? <LockKeyIcon size={19} /> : index === 4 ? <SparkleIcon size={19} /> : <FileTextIcon size={19} />}</span><b>{item}</b><em>{index === 0 ? favorites.length : index === 1 ? userQuestions.length : index === 2 && doctor.slug !== "yu-wen" ? records.length : ""}</em><CaretRightIcon size={17} /></button>
         ))}
       </div>
-      {usesWellness(doctor) && records.length > 0 && <button className="yw-text-button" onClick={() => setActivePanel('records')}>查看旧版健康记录（{records.length}）</button>}
+      {doctor.slug === 'yu-wen' && records.length > 0 && <button className="yw-text-button" onClick={() => setActivePanel('records')}>查看旧版健康记录（{records.length}）</button>}
       <p className="journey-version">{experience.eyebrow} · H5 / 微信 WebView</p>
 
       <AnimatePresence>
@@ -2286,14 +2545,14 @@ function MePanel({ doctor, experience, onAsk, onWellnessOpen, onManage }: { doct
 
         {activePanel === "records" && <FeatureSheet title="健康档案" eyebrow="HEALTH RECORDS" onClose={closePanel}>
           <button className="journey-primary-button" onClick={() => { closePanel(); onManage(); }}><NotePencilIcon size={18} /> 填写记录与查看统计</button>
-          {sortedHealthRecords.length ? <><div className="journey-record-list">{sortedHealthRecords.map((record) => <article key={record.id}><span>{healthRecordDateKey(record)}</span><b>{formatHealthMetricsSummary(record, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor)) : undefined) || record.completedTitles.join("、") || "自我记录"}</b>{record.note && <p>{record.note}</p>}<small>{record.source === "home" ? "状态记录" : "健康管理"}</small><div className="journey-list-actions">{resolveDoctorConfig(doctor)?.records.askWithRecords?.share === "summary" ? <button disabled={!canShareRecentHealthRecords} onClick={() => { closePanel(); onAsk(resolveDoctorConfig(doctor)!.records.askWithRecords!.prompt, true); }}><ChatCircleDotsIcon size={15} />{resolveDoctorConfig(doctor)!.records.askWithRecords!.label}</button> : <button onClick={() => continueQuestion(`我想继续了解这次健康记录（${healthRecordDateKey(record)}）：${formatHealthMetricsSummary(record, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor)) : undefined) || record.completedTitles.join("、")}${record.note ? `；补充：${record.note}` : ""}`)}><ChatCircleDotsIcon size={15} />带记录咨询</button>}<button className="danger" onClick={() => deleteHealthRecord(record.id)}><TrashIcon size={15} />删除</button></div></article>)}</div><button className="journey-danger-button" onClick={clearHealthRecords}><TrashIcon size={16} /> 清空健康档案</button></> : <div className="journey-empty-state"><ClipboardTextIcon size={34} weight="duotone" /><b>暂无健康档案</b><p>完成首页状态记录后会自动保存到这里。</p></div>}
-          <p className="journey-sheet-disclaimer"><ShieldCheckIcon size={14} /> {account.user ? "健康档案保存在你的账户中；" : "健康档案保存在当前设备；"}只有你主动选择咨询时，才会向 AI 提交{resolveDoctorConfig(doctor)?.records.askWithRecords?.share === "summary" ? "近期结构化摘要" : "所选记录内容"}。</p>
+          {sortedHealthRecords.length ? <><div className="journey-record-list">{sortedHealthRecords.map((record) => <article key={record.id}><span>{healthRecordDateKey(record)}</span><b>{formatHealthMetricsSummary(record, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor.slug)) : undefined) || record.completedTitles.join("、") || "自我记录"}</b>{record.note && <p>{record.note}</p>}<small>{record.source === "home" ? "状态记录" : "健康管理"}</small><div className="journey-list-actions">{doctor.slug === "tang-jinsong" ? <button disabled={!canShareRecentHealthRecords} onClick={() => { closePanel(); onAsk("请结合我最近的睡眠、情绪和日常状态记录，帮我看看最值得先调整的一点。", true); }}><ChatCircleDotsIcon size={15} />带近期记录咨询</button> : <button onClick={() => continueQuestion(`我想继续了解这次健康记录（${healthRecordDateKey(record)}）：${formatHealthMetricsSummary(record, doctor.builder ? configuredRecordConfig(doctor, getSpecialtyRecordConfig(doctor.slug)) : undefined) || record.completedTitles.join("、")}${record.note ? `；补充：${record.note}` : ""}`)}><ChatCircleDotsIcon size={15} />带记录咨询</button>}<button className="danger" onClick={() => deleteHealthRecord(record.id)}><TrashIcon size={15} />删除</button></div></article>)}</div><button className="journey-danger-button" onClick={clearHealthRecords}><TrashIcon size={16} /> 清空健康档案</button></> : <div className="journey-empty-state"><ClipboardTextIcon size={34} weight="duotone" /><b>暂无健康档案</b><p>完成首页状态记录后会自动保存到这里。</p></div>}
+          <p className="journey-sheet-disclaimer"><ShieldCheckIcon size={14} /> {account.user ? "健康档案保存在你的账户中；" : "健康档案保存在当前设备；"}只有你主动选择咨询时，才会向 AI 提交{doctor.slug === "tang-jinsong" ? "近期结构化摘要" : "所选记录内容"}。</p>
         </FeatureSheet>}
 
         {activePanel === "privacy" && <FeatureSheet title="隐私与设置" eyebrow="PRIVACY SETTINGS" onClose={closePanel}>
           <div className="journey-settings-list">
-            <label><div><b>保存对话记录</b><p>{account.user ? (usesTangRecords(doctor) ? "将对话与心理自评保存在账户中，关闭时清除对应云端记录。" : "将对话历史保存在账户中，关闭时清除对应云端记录。") : (resolveDoctorConfig(doctor)?.records.privacyHint ?? "将对话历史保存在当前设备；关闭时会立即清除本机副本。")}</p></div><input type="checkbox" disabled={templatePreview} checked={privacy.saveChat} onChange={(event) => changeSaveChat(event.target.checked)} /></label>
-            <label><div><b>自动语音播报</b><p>{doctorModule(doctor, "voice")?.hint ?? "语音提问后自动播放科普回复。"}</p></div><input type="checkbox" checked={privacy.voicePlayback} onChange={(event) => setPrivacy((current) => ({ ...current, voicePlayback: event.target.checked }))} /></label>
+            <label><div><b>保存对话记录</b><p>{account.user ? (usesTangRecords(doctor) ? "将对话与心理自评保存在账户中，关闭时清除对应云端记录。" : "将对话历史保存在账户中，关闭时清除对应云端记录。") : doctor.slug === "tang-jinsong" ? "将对话与心理自评保存在当前设备；关闭时清除本机副本。" : "将对话历史保存在当前设备；关闭时会立即清除本机副本。"}</p></div><input type="checkbox" disabled={templatePreview} checked={privacy.saveChat} onChange={(event) => changeSaveChat(event.target.checked)} /></label>
+            <label><div><b>自动语音播报</b><p>{usesUnifiedTemplate(doctor) ? "文字或语音提问后自动播放科普回复。" : "语音提问后自动播放科普回复。"}</p></div><input type="checkbox" checked={privacy.voicePlayback} onChange={(event) => setPrivacy((current) => ({ ...current, voicePlayback: event.target.checked }))} /></label>
             <label><div><b>健康提醒</b><p>显示首页健康记录提醒。</p></div><input type="checkbox" checked={privacy.reminders} onChange={(event) => setPrivacy((current) => ({ ...current, reminders: event.target.checked }))} /></label>
           </div>
           {!account.user && <button className="journey-danger-button" disabled={templatePreview} onClick={startNewGuest}><TrashIcon size={16} /> 清除数据并开始新游客体验</button>}
@@ -2328,7 +2587,17 @@ function DoctorAppBody() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const preview = useDoctorPreview();
-  const { doctor, loading, error, notFound, retry } = useDoctorResource(slug, preview, templatePreview ? templateId : undefined);
+  const { doctor: publishedDoctor, loading, error, notFound, retry } = useDoctorResource(slug, preview, templatePreview ? templateId : undefined);
+  const doctor = useMemo(() => publishedDoctor ? chenCatalogArticles(xiongDemoProfile(publishedDoctor)) : null, [publishedDoctor]);
+  const agentName = doctor?.name.trim();
+  useLayoutEffect(() => {
+    if (preview || !agentName) return;
+    const previousTitle = document.title;
+    const title = agentName.endsWith("智能体") ? agentName : `${agentName}智能体`;
+    document.title = title;
+    return () => { document.title = previousTitle; };
+  }, [agentName, preview]);
+
   const experience = useMemo(() => doctor ? doctorExperiences[doctor.slug] || createGenericExperience(doctor) : null, [doctor]);
   const tabStorageKey = useMemo(() => doctorSessionKey(preview ? previewStorageSlug(templatePreview ? "template~" + templateId : slug || "unknown") : slug || "unknown", "active-tab"), [slug, preview, templatePreview, templateId]);
   const [tab, setTab] = useState<Tab>(() => resolveDoctorEntryTab(preview ? pathname.replace("/admin/preview/", "/d/") : pathname, slug || "unknown", () => window.sessionStorage.getItem(tabStorageKey)));
@@ -2337,6 +2606,8 @@ function DoctorAppBody() {
   const [initialQuestion, setInitialQuestion] = useState("");
   const [initialShareHealthRecords, setInitialShareHealthRecords] = useState(false);
   const [initialAutoSend, setInitialAutoSend] = useState(false);
+  const [askFocus, setAskFocus] = useState(false);
+  const askReturn = useRef<{ tab: Tab; scroll: number } | null>(null);
   const [wellnessView, setWellnessView] = useState<WellnessView | null>(null);
   const pendingTabNavigation = useRef<{ pathname: string; tab: Tab } | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -2395,7 +2666,7 @@ function DoctorAppBody() {
   }
 
   const switchTab = (nextTab: Tab) => {
-    if (!configuredNavigation(doctor, navItems).some(item => item.id === nextTab)) return;
+    if (!doctorNavigation(doctor).some(item => item.id === nextTab)) return;
     setWellnessView(null);
     setTab(nextTab);
     // Save the explicit choice before changing the URL so leaving /ask cannot restore the old tab.
@@ -2412,13 +2683,24 @@ function DoctorAppBody() {
     setWellnessView(view);
   };
 
-  const goAsk: AskNavigator = (question = "", shareHealthRecords = false, autoSend = false) => {
+  const goAsk: AskNavigator = (question = "", shareHealthRecords = false, autoSend = false, focusInput = false) => {
     if (!componentEnabled(doctor, "chat")) return;
+    // 熊老问学不在底部导航，记下从哪一页、滚到哪里进来，返回时恢复。
+    if (doctor.slug === "xiong-dajing" && tab !== "ask") askReturn.current = { tab, scroll: contentRef.current?.scrollTop ?? 0 };
+    setAskFocus(focusInput);
     setInitialQuestion(question);
     setInitialShareHealthRecords(shareHealthRecords);
     setInitialAutoSend(autoSend);
     switchTab("ask");
   };
+
+  const leaveXiongAsk = () => {
+    const back = askReturn.current ?? { tab: "services" as Tab, scroll: 0 };
+    askReturn.current = null;
+    switchTab(back.tab);
+    window.setTimeout(() => contentRef.current?.scrollTo({ top: back.scroll, behavior: "auto" }), 260);
+  };
+  const xiongBackLabel = (target?: Tab) => ({ home: "首页", manage: "健康问答", services: "学说" } as Partial<Record<Tab, string>>)[target ?? "services"] ?? "学说";
 
   const closeTangPanel = () => {
     if (tangPanelDirty && !window.confirm("当前计划尚未保存，离开后未保存的修改会丢失。确定继续吗？")) return false;
@@ -2432,11 +2714,13 @@ function DoctorAppBody() {
     setTangPanel(action);
   };
   const tang = usesTangRecords(doctor);
-  const unified = usesUnifiedTemplate(doctor);
-  const custom = getDoctorCustom(doctor);
+  const unified = usesUnifiedPageLayout(doctor);
+  const registeredCustom = doctorCustoms[doctor.slug];
+  const custom = getDoctorPageCustom(doctor);
   const educationEmpty = unified && !tang && !doctor.articles.length && !custom?.videos.length
     && !doctor.content.some(item => item.type === "article" || item.type === "faq");
-  const availableNavigation = configuredNavigation(doctor, navItems);
+  const availableNavigation = doctorNavigation(doctor);
+  const xiongPage = doctor.slug === "xiong-dajing" && !doctor.builder;
   const visibleTab = availableNavigation.some(item => item.id === tab) ? tab : (availableNavigation[0]?.id || "me");
   const themeStyle = {
     "--journey-accent": experience.theme.accent,
@@ -2450,7 +2734,7 @@ function DoctorAppBody() {
   } as CSSProperties;
 
   const app = (
-    <main className={`journey-stage ${builderLayoutClass(doctor)}${usesUnifiedTemplate(doctor) ? " is-tang-agent" : ""}${doctorExperiences[doctor.slug] ? "" : " is-generic-agent"}${visibleTab === "ask" ? " is-chat-active" : ""}${visibleTab === "ask" && chatViewport.keyboardOpen ? " is-keyboard-open" : ""}`} style={themeStyle}>
+    <main className={`journey-stage ${builderLayoutClass(doctor)}${unified ? " is-tang-agent" : ""}${doctor.slug === "xiong-dajing" ? " is-xiong" : ""}${doctorExperiences[doctor.slug] || custom ? "" : " is-generic-agent"}${visibleTab === "ask" ? " is-chat-active" : ""}${visibleTab === "ask" && chatViewport.keyboardOpen ? " is-keyboard-open" : ""}`} style={themeStyle}>
       <div className={preview ? "journey-phone is-preview" : "journey-phone"}>
         {!preview && <Link className="journey-back" to="/"><ArrowLeftIcon size={16} /> 智能体矩阵</Link>}
         {preview && <div className="journey-preview-banner" role="status"><Link className="journey-preview-return" to="/admin"><ArrowLeftIcon size={14} /> 返回后台</Link><b>{templatePreview ? "模板预览 · 尚未创建智能体" : "草稿预览 · 尚未发布"}</b><span>{templatePreview ? "仅展示完整界面；创建草稿后才能保存、问答或使用语音。" : "使用后台当前草稿；体验数据独立保存在本机，不同步消费者账户。账号操作已停用。"}</span></div>}
@@ -2464,29 +2748,38 @@ function DoctorAppBody() {
               exit={reduced ? undefined : { opacity: 0, x: -6 }}
               transition={{ duration: reduced ? 0 : 0.2 }}
             >
-              {visibleTab === "home" && <HomePanel doctor={doctor} experience={experience} onAsk={goAsk} onPrepare={unified ? () => setTangPanel("就诊准备") : undefined} onWellnessOpen={openWellness} onManage={() => switchTab("manage")} onExpert={custom ? () => setTangPanel("专家介绍") : undefined} />}
-              {visibleTab === "ask" && <AskPanel key={doctor.slug} doctor={doctor} experience={experience} initialQuestion={initialQuestion} initialShareHealthRecords={initialShareHealthRecords} initialAutoSend={initialAutoSend} onConsumeInitialQuestion={() => { setInitialQuestion(""); setInitialShareHealthRecords(false); }} />}
-              {visibleTab === "manage" && (usesWellness(doctor) && !doctor.builder ? <WellnessWorkspace section="manage" view={wellnessView} onView={setWellnessView} onAsk={goAsk} /> : <ManagePanel doctor={doctor} experience={experience} onAsk={goAsk} onPrepare={unified ? () => setTangPanel("就诊准备") : undefined} wellnessView={wellnessView} onWellnessView={setWellnessView} />)}
+              {visibleTab === "home" && <HomePanel doctor={doctor} experience={experience} onAsk={goAsk} onPrepare={unified ? () => setTangPanel("就诊准备") : undefined} onWellnessOpen={openWellness} onManage={() => switchTab("manage")} onExpert={custom ? () => setTangPanel("专家介绍") : undefined} onDoctrine={() => switchTab("services")} onTheory={group => {
+                switchTab("services");
+                let tries = 0;
+                const timer = window.setInterval(() => {
+                  const heading = [...document.querySelectorAll(".tang-feature-grid h2")].find(item => item.textContent === group);
+                  if (heading) heading.scrollIntoView({ block: "center" });
+                  if (heading || ++tries > 30) window.clearInterval(timer);
+                }, 100);
+              }} onTheoryItem={openTang} />}
+              {visibleTab === "ask" && <AskPanel key={doctor.slug} doctor={doctor} experience={experience} initialQuestion={initialQuestion} initialShareHealthRecords={initialShareHealthRecords} initialAutoSend={initialAutoSend} onConsumeInitialQuestion={() => { setInitialQuestion(""); setInitialShareHealthRecords(false); }} onBack={xiongPage ? leaveXiongAsk : undefined} backLabel={xiongPage ? xiongBackLabel(askReturn.current?.tab) : undefined} focusInput={askFocus} />}
+              {visibleTab === "manage" && xiongPage ? <XiongHealthPanel slug={doctor.slug} onHome={() => switchTab("home")} /> : visibleTab === "manage" && (usesWellness(doctor) && !doctor.builder ? <WellnessWorkspace section="manage" view={wellnessView} onView={setWellnessView} onAsk={goAsk} /> : <ManagePanel doctor={doctor} experience={experience} onAsk={goAsk} onPrepare={unified ? () => setTangPanel("就诊准备") : undefined} wellnessView={wellnessView} onWellnessView={setWellnessView} />)}
               {visibleTab === "services" && (usesWellness(doctor) ? <WellnessWorkspace section="services" view={wellnessView} onView={setWellnessView} onAsk={goAsk} servicePlans={componentEnabled(doctor, "services") && <ServicesPanel compact doctor={doctor} experience={experience} onAsk={goAsk} onManage={() => openWellness('diary')} />} /> : <ServicesPanel doctor={doctor} experience={experience} onAsk={goAsk} onManage={() => switchTab("manage")} onTangAction={custom ? openTang : undefined} />)}
-              {visibleTab === "me" && <MePanel doctor={doctor} experience={experience} onAsk={goAsk} onWellnessOpen={openWellness} onManage={() => switchTab("manage")} />}
+              {visibleTab === "me" && !xiongPage && <MePanel doctor={doctor} experience={experience} onAsk={goAsk} onWellnessOpen={openWellness} onManage={() => switchTab("manage")} />}
             </motion.div>
           </AnimatePresence>
         </div>
-        {<nav className="journey-nav" aria-label="医生智能体主导航">
-          {availableNavigation.filter((item) => !(unified && item.id === "manage")).map((item) => {
+        {!(xiongPage && visibleTab === "ask") && <nav className="journey-nav" aria-label="医生智能体主导航">
+          {availableNavigation.filter((item) => !(unified && item.id === "manage") && !(xiongPage && item.id === xiongHiddenNav)).map((item) => {
             const NavIcon = item.icon;
             const active = visibleTab === item.id || (unified && visibleTab === "manage" && item.id === "services");
             return (
               <button className={active ? "is-active" : ""} onClick={() => switchTab(item.id)} key={item.id} aria-current={active ? "page" : undefined}>
                 <span><NavIcon size={22} weight={active ? "fill" : "regular"} /></span>
-                <em>{item.id === "ask" && unified ? "健康问答" : item.id === "ask" && !doctor.builder && !doctorExperiences[doctor.slug] ? "问智能体" : item.label}</em>
+                <em>{item.id === "ask" && unified ? "健康问答" : item.id === "ask" && !custom && !doctor.builder && !doctorExperiences[doctor.slug] ? "问智能体" : item.label}</em>
               </button>
             );
           })}
         </nav>}
-        {custom && tangPanel && <FeatureSheet title={tangPanel === "专家介绍" && custom.bio ? `${doctor.name}专家介绍` : tangPanel} eyebrow="" onClose={closeTangPanel}>
-          {tangPanel === "专家介绍" ? custom.bio ? <div className="tang-expert-sheet"><TangDoctorBio bio={custom.bio} pendingSections={custom.expertSections} onClose={closeTangPanel} /></div> : <div className="tang-expert-sheet"><p>{doctor.hospital}</p><p>{doctor.department} · {doctor.title}</p><h3>专业擅长</h3><p>{doctor.specialty}</p>{custom.expertSections.map(section => <section key={section.title}><h3>{section.title}</h3><p>{section.body}</p></section>)}</div>
-            : tang && (tangPanel === "量表自评" || tangPanel === "今日心境") ? <TangChatGuidance doctorSlug={doctor.slug} key={tangPanel} embedded onOpenClinic={() => setTangPanel("门诊指引")} startWithScales={tangPanel === "量表自评"} disabled={templatePreview} onSend={async text => { setTangPanel(null); goAsk(text, false, true); return true; }} />
+        {custom && tangPanel && <FeatureSheet title={tangPanel === "专家介绍" && doctor.slug === "xiong-dajing" ? "医家小传" : tangPanel === "专家介绍" && custom.bio ? `${doctor.name}专家介绍` : tangPanel} eyebrow="" onClose={closeTangPanel}>
+          {tangPanel === "专家介绍" && doctor.slug === "xiong-dajing" ? <XiongProfileSheet /> : tangPanel === "名家讲堂" && doctor.slug === "xiong-dajing" ? <XiongLectureSheet onAsk={question => { setTangPanel(null); goAsk(question); }} /> : tangPanel === "学术动态" && doctor.slug === "xiong-dajing" ? <XiongNewsSheet onAsk={question => { setTangPanel(null); goAsk(question); }} /> : tangPanel === "专家介绍" ? custom.bio ? <div className="tang-expert-sheet"><TangDoctorBio bio={custom.bio} pendingSections={custom.expertSections} onClose={closeTangPanel} /></div> : <div className="tang-expert-sheet"><p>{doctor.hospital}</p><p>{doctor.slug === "xiong-dajing" ? doctor.title : `${doctor.department} · ${doctor.title}`}</p><h3>专业擅长</h3><p>{doctor.specialty}</p>{custom.expertSections.map(section => <section key={section.title}><h3>{section.title}</h3><p>{section.body}</p></section>)}</div>
+            : custom.serviceDetails?.[tangPanel] ? <PublishedContentDetail key={tangPanel} research={doctor.slug === "xiong-dajing"} onOpenRelated={setTangPanel} content={custom.serviceDetails[tangPanel]} onAsk={question => { setTangPanel(null); goAsk(question); }} />
+            : tang && (tangPanel === "量表自评" || tangPanel === "今日心境") ? <TangChatGuidance key={tangPanel} embedded onOpenClinic={() => setTangPanel("门诊指引")} startWithScales={tangPanel === "量表自评"} disabled={templatePreview} onSend={async text => { setTangPanel(null); goAsk(text, false, true); return true; }} />
             : tangPanel === "科普宣教" || tangPanel === "健康宣教" ? educationEmpty ? <p className="tang-svc-note">内容待医生提供</p> : unified ? <TangEducationPanel videos={custom.videos}><><PublishedContentSection content={doctor.content.filter(item => item.type === "article" || item.type === "faq")} onAsk={question => { setTangPanel(null); goAsk(question); }} title={tangPanel} /><div className="tang-svc tang-svc-edu">{doctor.articles.map(article => custom.articleDetails?.[article.id] ? <EducationArticle key={article.id} article={article} detail={custom.articleDetails[article.id]} onAsk={question => { setTangPanel(null); goAsk(question, false, true); }} /> : <button type="button" className="tang-svc-box" key={article.id} onClick={() => { setTangPanel(null); goAsk(article.title, false, true); }}><b>{article.title}</b><small>{article.summary}</small></button>)}</div></></TangEducationPanel> : <><PublishedContentSection content={doctor.content.filter(item => item.type === "article" || item.type === "faq")} onAsk={question => { setTangPanel(null); goAsk(question); }} title={tangPanel} /><div className="tang-svc tang-svc-edu">{doctor.articles.map(article => <button type="button" className="tang-svc-box" key={article.id} onClick={() => { setTangPanel(null); goAsk(article.title, false, true); }}><b>{article.title}</b><small>{article.summary}</small></button>)}</div></>
             : tangPanel === "资料库" ? <DoctorMaterials materials={custom.materials || []} />
             : tangPanel === "就诊准备" ? <TangPreparation doctor={doctor} onDirtyChange={setTangPanelDirty} onAsk={question => { if (closeTangPanel()) goAsk(question); }} onManage={() => { if (closeTangPanel()) switchTab("manage"); }} />
@@ -2502,6 +2795,6 @@ function DoctorAppBody() {
       </div>
     </main>
   );
-  const content = usesWellness(doctor) ? <WellnessProvider doctorSlug={doctor.slug} doctorConfig={doctor.doctorConfig} doctorName={doctor.name}>{app}</WellnessProvider> : app;
-  return custom ? <TangConsent isTang={unified} lines={noticeLines} key={tabStorageKey} storageKey={doctorStorageKey(preview ? previewStorageSlug(doctor.slug) : doctor.slug, "ai-consent-v02")}>{content}</TangConsent> : content;
+  const content = usesWellness(doctor) ? <WellnessProvider doctorSlug={doctor.slug} doctorName={doctor.name}>{app}</WellnessProvider> : app;
+  return registeredCustom ? <TangConsent className={doctor.slug === "xiong-dajing" ? "is-xiong" : undefined} isTang={unified} lines={registeredCustom.noticeLines || noticeLines} key={tabStorageKey} storageKey={doctorStorageKey(preview ? previewStorageSlug(doctor.slug) : doctor.slug, "ai-consent-v02")}>{content}</TangConsent> : content;
 }

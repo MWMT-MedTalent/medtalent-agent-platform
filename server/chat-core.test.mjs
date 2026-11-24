@@ -538,7 +538,9 @@ test("ordinary and streaming chat success payloads cannot reflect configured cre
     }),
   })) events.push(event);
   const streamed = events.filter((event) => event.type === "delta").map((event) => event.text).join("");
-  assert.deepEqual(events.map((event) => event.type), ["meta", "delta", "done"]);
+  assert.equal(events[0].type, "meta");
+  assert.ok(events.slice(1, -1).every(event => event.type === "delta"));
+  assert.equal(events.at(-1).type, "done");
   assert.equal(streamed.includes(secret), false);
   assert.equal(streamed.includes("CHAT-PRIVATE-MATERIAL-SENTINEL"), false);
   assert.match(streamed, /已过滤/);
@@ -1774,10 +1776,10 @@ test("classifier failure still shows the crisis card for ambiguous risk wording"
     message: "什么都没意思",
     fetchImpl: async () => { throw new Error("provider unavailable"); },
   };
-  for (const stream of [false, true]) {
-    const result = await runSafetyRequest(stream, request);
-    assert.equal(result.crisis, true);
-    assert.equal(result.model, "safety-uncertain");
+  for (const slug of ["tang-jinsong", "xiong-dajing"]) for (const stream of [false, true]) {
+    const result = await runSafetyRequest(stream, { ...request, doctor: { ...safetyRequest.doctor, slug } });
+    assert.equal(result.crisis, true, slug);
+    assert.equal(result.model, "safety-uncertain", slug);
   }
   // 陈志凌 uses the same platform safety path.
   const chen = await unifiedReply({ ...request, doctor: { ...safetyRequest.doctor, slug: "chen-zhiling" } });
@@ -1925,4 +1927,19 @@ test("specialty additions cannot replace ambiguous platform safety with urgent g
     assertUncertain(result);
     assert.equal(calls, env.AI_API_KEY ? 1 : 0);
   }
+});
+
+test("Xiong-only urgent and medication wording keeps emergency numbers; other doctors unchanged", async () => {
+  const send = async (slug, message) => (await runSafetyRequest(false, {
+    ...safetyRequest, doctor: { ...safetyRequest.doctor, slug }, message,
+    fetchImpl: async () => { throw new Error("no model call expected"); },
+  })).reply;
+  const med = await send("xiong-dajing", "安眠药自己加量行吗");
+  assert.match(med, /方药需由专科医生辨证加减/);
+  assert.match(med, /120/);
+  assert.doesNotMatch(await send("tang-jinsong", "安眠药自己加量行吗"), /方药需由专科医生辨证加减/);
+  const urgent = await send("xiong-dajing", "最近我听到有人在耳边说话");
+  assert.match(urgent, /中医耳鼻喉科、精神心理科/);
+  assert.match(urgent, /120 或 110/);
+  assert.match(await send("tang-jinsong", "最近我听到有人在耳边说话"), /精神科或临床心理科/);
 });
