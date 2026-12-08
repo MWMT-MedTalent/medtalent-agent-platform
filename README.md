@@ -4,10 +4,10 @@ React + TypeScript 前台与管理后台、Express API、SQLite / MySQL 持久�
 
 ## 独立部署
 
-详细步骤见 [部署与运维](docs/DEPLOYMENT.md)。推荐在支持持久化磁盘的 Linux 服务器上使用 Docker Compose，准备自己的域名与 HTTPS 证书。
+先用有仓库读取权限的 GitHub 账号完成身份验证。详细步骤见 [部署与运维](docs/DEPLOYMENT.md)。推荐在支持持久化磁盘的 Linux 服务器上使用 Docker Compose，准备自己的域名与 HTTPS 证书。
 
 ```sh
-git clone https://github.com/KexianC/medtalent-agent-platform.git
+git clone --branch release/20261208 https://github.com/MWMT-MedTalent/medtalent-agent-platform.git
 cd medtalent-agent-platform
 cp .env.example .env.local
 chmod 600 .env.local
@@ -62,7 +62,7 @@ npm run test:native
 
 ## 源码范围与文档
 
-公开仓库不包含 `.env.local`、生产数据库、知识原件、用户数据、账号会话、服务密钥、私有证书、本地备份和现场运维记录。首次部署从新数据库开始；需展示自己的业务内容时，在后台配置、核验并发布。现有医生资料、头像和文案为项目初始内容，复用前需核验资料与授权。
+仓库不包含 `.env.local`、生产数据库、知识原件、用户数据、账号会话、服务密钥、私有证书、本地备份和现场运维记录。首次部署从新数据库开始；需展示自己的业务内容时，在后台配置、核验并发布。现有医生资料、头像和文案为项目初始内容，复用前需核验资料与授权。
 
 - [环境变量示例](.env.example)
 - [API](docs/API.md) · [架构](docs/ARCHITECTURE.md)

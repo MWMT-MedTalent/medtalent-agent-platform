@@ -2,12 +2,12 @@
 
 ## 全新服务器快速开始（推荐 Docker，SQLite）
 
-本文面向全新服务器独立部署。公开仓库只包含源码与示例配置；首次启动会在新数据卷初始化后台账号与默认医生资料。
+本文面向全新服务器独立部署。仓库随附源码与示例配置；首次启动会在新数据卷初始化后台账号与默认医生资料。
 
-准备一台可持久化磁盘的 Linux 服务器、Git、Docker Engine 与 Compose v2，以及自己的域名和 HTTPS 证书。平台只运行一个实例。构建需要从 npm 获取依赖、从镜像仓库获取 Node 镜像；模型和 NAS 都可稍后接入，不是启动必需项。公开仓库可直接克隆：
+准备一台可持久化磁盘的 Linux 服务器、Git、Docker Engine 与 Compose v2，以及自己的域名和 HTTPS 证书。平台只运行一个实例。构建需要从 npm 获取依赖、从镜像仓库获取 Node 镜像；模型和 NAS 都可稍后接入，不是启动必需项。使用有仓库读取权限的 GitHub 账号完成身份验证后，克隆部署分支：
 
 ```sh
-git clone https://github.com/KexianC/medtalent-agent-platform.git
+git clone --branch release/20261208 https://github.com/MWMT-MedTalent/medtalent-agent-platform.git
 cd medtalent-agent-platform
 cp .env.example .env.local
 chmod 600 .env.local
